@@ -31,7 +31,6 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <link rel="apple-touch-icon" href="icon-192.png">
 
-    <script src="https://telegram.org/js/telegram-web-app.js" onerror="window.__telegramSdkLoadError = true"></script>
     <style>
         :root {
             --bg-top: #111916;
@@ -1249,8 +1248,52 @@
 
     <script src="./auth-client.js?v=auth-oidc-20261121-1"></script>
     <script>
-        var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
-        if (tg) { tg.expand(); }
+        var tg = null;
+        var telegramSdkPromise = null;
+
+        function getTelegramWebApp() {
+            return (window.Telegram && window.Telegram.WebApp) || tg || null;
+        }
+
+        function applyTelegramWebApp() {
+            var webApp = getTelegramWebApp();
+            if (!webApp) return null;
+            tg = webApp;
+            try { if (typeof webApp.expand === "function") webApp.expand(); } catch (_) {}
+            try { if (typeof webApp.ready === "function") webApp.ready(); } catch (_) {}
+            return webApp;
+        }
+
+        function loadTelegramSdk() {
+            if (telegramSdkPromise) return telegramSdkPromise;
+            telegramSdkPromise = new Promise(function(resolve) {
+                var settled = false;
+                var timeoutId = null;
+                function finish(webApp) {
+                    if (settled) return;
+                    settled = true;
+                    if (timeoutId !== null) window.clearTimeout(timeoutId);
+                    resolve(webApp || null);
+                }
+
+                var script = document.createElement("script");
+                script.src = "https://telegram.org/js/telegram-web-app.js";
+                script.async = true;
+                script.onload = function() { finish(applyTelegramWebApp()); };
+                script.onerror = function() {
+                    window.__telegramSdkLoadError = true;
+                    finish(null);
+                };
+                timeoutId = window.setTimeout(function() {
+                    if (!settled) {
+                        window.__telegramSdkLoadError = true;
+                        finish(applyTelegramWebApp());
+                    }
+                }, 2500);
+                document.head.appendChild(script);
+            });
+            return telegramSdkPromise;
+        }
 
         var deferredPrompt = null;
         var pwaBtn = document.getElementById('pwaInstallBtn');
@@ -1362,8 +1405,9 @@
 
         function openExternalBrowser() {
             var url = "https://forest-fair.ru/";
-            if (tg && tg.openLink) {
-                tg.openLink(url);
+            var webApp = getTelegramWebApp();
+            if (webApp && typeof webApp.openLink === "function") {
+                webApp.openLink(url);
             } else {
                 window.open(url, '_blank');
             }
@@ -1378,7 +1422,8 @@
                 return;
             }
 
-            var isInsideTelegram = tg && tg.platform && tg.platform !== 'unknown';
+            var webApp = getTelegramWebApp();
+            var isInsideTelegram = webApp && webApp.platform && webApp.platform !== 'unknown';
             var modal = document.getElementById('pwaModal');
             var textEl = document.getElementById('pwaModalText');
             var browserBtnWrap = document.getElementById('pwaOpenBrowserWrap');
@@ -1997,6 +2042,11 @@
             var b=document.getElementById("telegramLoginBtn"), m=document.getElementById("authModalMessage");
             var tgRoot = window.Telegram;
             var tgWebApp = tgRoot && tgRoot.WebApp;
+            if (!tgWebApp && telegramSdkPromise) {
+                await telegramSdkPromise;
+                tgRoot = window.Telegram;
+                tgWebApp = tgRoot && tgRoot.WebApp;
+            }
             var initData = tgWebApp && typeof tgWebApp.initData === "string" ? tgWebApp.initData : "";
             if (!tgWebApp || !initData) {
                 b.disabled = true;
@@ -2026,8 +2076,7 @@
             catch(e){document.getElementById("authModalMessage").textContent=e.message||"Ошибка выхода.";}
         }
         async function restoreAuthState() {
-            var tgWebApp = window.Telegram && window.Telegram.WebApp;
-            if (tgWebApp && typeof tgWebApp.ready === "function") tgWebApp.ready();
+            var tgWebApp = getTelegramWebApp();
 
             try {
                 var oidcUser = await ForestFairAuth.completeTelegramOIDCRedirect();
@@ -2093,7 +2142,7 @@
 
         updateMyOrdersButtonBadge();
         renderCatalog();
-        window.addEventListener("load", restoreAuthState, { once: true });
+        loadTelegramSdk().then(restoreAuthState);
     </script>
 </body>
 </html>
