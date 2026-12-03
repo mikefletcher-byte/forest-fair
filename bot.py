@@ -29,6 +29,11 @@ from aiohttp import web
 from auth_store import AuthStore, InactiveUser
 from auth_api import get_bearer_session, attach_order_owner, list_orders_for_user
 from telegram_auth import TelegramInitDataError, verify_telegram_init_data
+from vk_auth import (
+    DEFAULT_VK_REDIRECT_URI,
+    handle_vk_auth_callback,
+    handle_vk_auth_start,
+)
 from telegram_oidc import (
     TelegramOIDCClient,
     handle_telegram_oidc_callback,
@@ -63,6 +68,10 @@ TELEGRAM_OIDC_REDIRECT_URI = os.environ.get(
 ).strip()
 TELEGRAM_OIDC_FRONTEND_URL = os.environ.get(
     "TELEGRAM_OIDC_FRONTEND_URL", "https://forest-fair.ru/"
+).strip()
+VK_ID_APP_ID = os.environ.get("VK_ID_APP_ID", "").strip()
+VK_ID_REDIRECT_URI = os.environ.get(
+    "VK_ID_REDIRECT_URI", DEFAULT_VK_REDIRECT_URI
 ).strip()
 GEMINI_API_KEY = load_secret("key.txt", "")
 VK_TOKEN = load_secret("vk_token.txt", "")
@@ -1614,8 +1623,14 @@ async def start_http_api(bot: Bot):
     oidc_http_session = aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=12, connect=5)
     )
+    vk_http_session = aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=12, connect=5)
+    )
     app["bot"] = bot
     app["auth_store"] = auth_store
+    app["vk_id_app_id"] = VK_ID_APP_ID
+    app["vk_redirect_uri"] = VK_ID_REDIRECT_URI
+    app["vk_http_session"] = vk_http_session
     app["cors_headers"] = cors_headers
     app["telegram_oidc_http"] = oidc_http_session
     app["telegram_oidc"] = TelegramOIDCClient(
@@ -1630,6 +1645,13 @@ async def start_http_api(bot: Bot):
         await oidc_http_session.close()
 
     app.on_cleanup.append(close_oidc_http_session)
+
+    async def close_vk_http_session(_app):
+        await vk_http_session.close()
+
+    app.on_cleanup.append(close_vk_http_session)
+    app.router.add_get("/api/auth/vk/start", handle_vk_auth_start)
+    app.router.add_get("/api/auth/vk/callback", handle_vk_auth_callback)
     app.router.add_route("OPTIONS", "/api/auth/telegram", handle_options)
     app.router.add_post("/api/auth/telegram", handle_telegram_auth)
     app.router.add_get("/api/auth/telegram/oidc/start", handle_telegram_oidc_start)

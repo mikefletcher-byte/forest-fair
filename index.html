@@ -1131,7 +1131,7 @@
         <button class="checkout-btn" onclick="openCheckoutModal()">📦 Оформить заказ</button>
     </div>
 
-    <div id="authModal" class="modal-overlay" onclick="if(event.target===this) closeAuthModal()"><div class="modal-box"><div class="modal-title">👤 Аккаунт Forest Fair</div><div class="modal-subtitle">Войдите, чтобы оформлять заказы и видеть историю</div><div id="authModalMessage" class="delivery-summary-box" aria-live="polite">Выберите способ входа.</div><button type="button" id="telegramLoginBtn" class="auth-provider-btn" onclick="loginWithTelegram()">✈️ Продолжить через Telegram</button><div class="modal-actions"><button type="button" class="modal-back-btn" style="width:100%;" onclick="closeAuthModal()">Закрыть</button><button type="button" id="authLogoutBtn" class="modal-back-btn" style="display:none;flex:1;" onclick="logoutForestFair()">Выйти</button></div></div></div>
+    <div id="authModal" class="modal-overlay" onclick="if(event.target===this) closeAuthModal()"><div class="modal-box"><div class="modal-title">👤 Аккаунт Forest Fair</div><div class="modal-subtitle">Войдите, чтобы оформлять заказы и видеть историю</div><div id="authModalMessage" class="delivery-summary-box" aria-live="polite">Выберите способ входа.</div><button type="button" id="telegramLoginBtn" class="auth-provider-btn" onclick="loginWithTelegram()">✈️ Продолжить через Telegram</button><button type="button" id="vkLoginBtn" class="auth-provider-btn" onclick="loginWithVK()">🔵 Войти через VK ID</button><div class="modal-actions"><button type="button" class="modal-back-btn" style="width:100%;" onclick="closeAuthModal()">Закрыть</button><button type="button" id="authLogoutBtn" class="modal-back-btn" style="display:none;flex:1;" onclick="logoutForestFair()">Выйти</button></div></div></div>
     <!-- Модальное окно оформления заказа -->
     <div id="checkoutModal" class="modal-overlay">
         <div class="modal-box">
@@ -2028,8 +2028,9 @@
             var signed = ForestFairAuth.isSignedIn();
             document.getElementById("authModalMessage").textContent = signed
                 ? "Вы вошли в аккаунт Forest Fair. Сессия активна в этой вкладке."
-                : (window.ffAuthError || "Если витрина открыта через кнопку «🛒 Открыть Магазин» в Telegram, вход выполняется автоматически. В обычном браузере нажмите «Продолжить через Telegram».");
+                : (window.ffAuthError || "Если витрина открыта через кнопку «🛒 Открыть Магазин» в Telegram, вход выполняется автоматически. В обычном браузере выберите вход через Telegram или VK ID.");
             document.getElementById("telegramLoginBtn").style.display = signed ? "none" : "block";
+            document.getElementById("vkLoginBtn").style.display = signed ? "none" : "block";
             document.getElementById("authLogoutBtn").style.display = signed ? "block" : "none";
             document.getElementById("authModal").style.display = "flex";
         }
@@ -2071,12 +2072,28 @@
             } catch(e){m.textContent=e.message||"Не удалось выполнить вход.";}
             finally{b.disabled=false;}
         }
+        function loginWithVK() {
+            var b = document.getElementById("vkLoginBtn");
+            var m = document.getElementById("authModalMessage");
+            b.disabled = true;
+            m.textContent = "Перенаправляем на защищённую страницу входа VK ID.";
+            try {
+                if (window.ffPendingCheckout) {
+                    window.sessionStorage.setItem("ff_pending_checkout", "1");
+                }
+                ForestFairAuth.startVK();
+            } catch (e) {
+                b.disabled = false;
+                m.textContent = e.message || "Не удалось начать вход через VK ID.";
+            }
+        }
         async function logoutForestFair() {
             try { await ForestFairAuth.logout(); setAuthUi(null); openAuthModal(); }
             catch(e){document.getElementById("authModalMessage").textContent=e.message||"Ошибка выхода.";}
         }
         async function restoreAuthState() {
             var tgWebApp = getTelegramWebApp();
+            var hasVkAuthResult = /(?:^|[#&])vk_(?:ticket|error)=/.test(window.location.hash);
 
             try {
                 var oidcUser = await ForestFairAuth.completeTelegramOIDCRedirect();
@@ -2095,7 +2112,14 @@
                     return;
                 }
             } catch (error) {
-                window.ffAuthError = error.message || "Не удалось выполнить вход через Telegram.";
+                var authErrorMessage = error.message || "Не удалось выполнить вход через Telegram.";
+                window.ffAuthError = hasVkAuthResult && !authErrorMessage.includes("VK ID")
+                    ? "Не удалось завершить вход через VK ID. Попробуйте ещё раз."
+                    : authErrorMessage;
+                if (hasVkAuthResult) {
+                    openAuthModal();
+                    document.getElementById("authModalMessage").textContent = window.ffAuthError;
+                }
             }
 
             if (ForestFairAuth.isSignedIn()) {

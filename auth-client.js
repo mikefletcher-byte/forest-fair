@@ -6,7 +6,7 @@
 (() => {
   "use strict";
 
-  const API_BASE = "https://api.forest-fair.ru:8443";
+  const API_BASE = "https://api.forest-fair.ru";
   const TOKEN_KEY = "forestfair_session_token";
   const SESSION_KEY = "forestfair_session_meta";
 
@@ -81,10 +81,17 @@
     window.location.assign(API_BASE + "/api/auth/telegram/oidc/start");
   }
 
+  function startVK() {
+    window.location.assign("https://api.forest-fair.ru/api/auth/vk/start");
+  }
+
   async function completeTelegramOIDCRedirect() {
     const params = new URLSearchParams(window.location.hash.slice(1));
-    const ticket = params.get("telegram_oidc_ticket");
-    const error = params.get("telegram_oidc_error");
+    const telegramTicket = params.get("telegram_oidc_ticket");
+    const vkTicket = params.get("vk_ticket");
+    const ticket = telegramTicket || vkTicket;
+    const vkError = params.get("vk_error");
+    const error = params.get("telegram_oidc_error") || vkError;
     if (!ticket && !error) return null;
 
     const clearRedirectFragment = () => {
@@ -94,6 +101,18 @@
         window.location.pathname + window.location.search
       );
     };
+
+    if (vkError) {
+      clearRedirectFragment();
+      const messages = {
+        access_denied: "\u0412\u0445\u043e\u0434 \u0447\u0435\u0440\u0435\u0437 VK ID \u043e\u0442\u043c\u0435\u043d\u0451\u043d.",
+        identity_conflict: "\u042d\u0442\u043e\u0442 VK ID \u0443\u0436\u0435 \u043f\u0440\u0438\u0432\u044f\u0437\u0430\u043d \u043a \u0434\u0440\u0443\u0433\u043e\u043c\u0443 \u0430\u043a\u043a\u0430\u0443\u043d\u0442\u0443 Forest Fair.",
+        account_unavailable: "\u0410\u043a\u043a\u0430\u0443\u043d\u0442 Forest Fair \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d.",
+        login_failed: "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0432\u043e\u0439\u0442\u0438 \u0447\u0435\u0440\u0435\u0437 VK ID. \u041f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u0435 \u043f\u043e\u043f\u044b\u0442\u043a\u0443.",
+        temporarily_unavailable: "\u0412\u0445\u043e\u0434 \u0447\u0435\u0440\u0435\u0437 VK ID \u0432\u0440\u0435\u043c\u0435\u043d\u043d\u043e \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d."
+      };
+      throw new Error(messages[vkError] || "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u0442\u044c \u0432\u0445\u043e\u0434 \u0447\u0435\u0440\u0435\u0437 VK ID.");
+    }
 
     if (error) {
       clearRedirectFragment();
@@ -107,12 +126,14 @@
       throw new Error(messages[error] || "Не удалось выполнить вход через Telegram.");
     }
 
+    // Remove VK's one-time ticket from browser history before the network call.
+    if (vkTicket) clearRedirectFragment();
     const data = await request("/api/auth/telegram/oidc/exchange", {
       method: "POST",
       body: JSON.stringify({ ticket })
     });
     saveSession(data);
-    clearRedirectFragment();
+    if (!vkTicket) clearRedirectFragment();
     return data.user;
   }
 
@@ -161,6 +182,7 @@
   window.ForestFairAuth = Object.freeze({
     loginTelegram,
     startTelegramOIDC,
+    startVK,
     completeTelegramOIDCRedirect,
     me,
     logout,
