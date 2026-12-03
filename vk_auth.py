@@ -72,7 +72,7 @@ async def handle_vk_auth_start(request: web.Request) -> web.Response:
     store.create_vk_oauth_transaction(state, verifier, binding, VK_TRANSACTION_TTL)
 
     params = {
-        "response_type": "code_v2", "client_id": app_id, "app_id": app_id,
+        "response_type": "code", "client_id": app_id, "app_id": app_id,
         "redirect_uri": redirect_uri, "state": state,
         "code_challenge": challenge, "code_challenge_method": "s256",
     }
