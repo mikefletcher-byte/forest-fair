@@ -89,6 +89,20 @@ CREATE TABLE IF NOT EXISTS oidc_transactions (
 CREATE INDEX IF NOT EXISTS idx_oidc_transactions_expiry
     ON oidc_transactions(expires_at, consumed_at);
 
+-- Short-lived VK ID OAuth transactions; raw state is not stored.
+CREATE TABLE IF NOT EXISTS vk_oauth_transactions (
+    state_hash TEXT PRIMARY KEY,
+    code_verifier TEXT NOT NULL,
+    browser_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    consumed_at INTEGER,
+    CHECK (expires_at > created_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_vk_oauth_transactions_expiry
+    ON vk_oauth_transactions(expires_at, consumed_at);
+
 -- One-time handoff from the OIDC callback to the storefront browser.
 -- Only the ticket hash is stored; the session is created at ticket exchange.
 CREATE TABLE IF NOT EXISTS auth_login_tickets (

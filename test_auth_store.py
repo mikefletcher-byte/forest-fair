@@ -3,6 +3,7 @@
 import hashlib
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -266,6 +267,59 @@ class AuthStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.create_session(user_id, lifetime_seconds=1)
 
+
+    def test_vk_oauth_transaction_create_and_consume_once(self):
+        state, binding = "vk-state-create-consume-123456", "b" * 48
+        self.store.create_vk_oauth_transaction(state, "v" * 48, binding)
+        row = self.store.get_vk_oauth_transaction(state)
+        self.assertIsNotNone(row)
+        self.assertNotIn(state, row.values())
+        consumed = self.store.consume_vk_oauth_transaction(state, binding)
+        self.assertEqual(consumed["code_verifier"], "v" * 48)
+        self.assertIsNone(self.store.get_vk_oauth_transaction(state))
+
+    def test_vk_oauth_transaction_rejects_repeated_consumption(self):
+        state, binding = "vk-state-repeat-123456789", "b" * 48
+        self.store.create_vk_oauth_transaction(state, "v" * 48, binding)
+        self.assertIsNotNone(self.store.consume_vk_oauth_transaction(state, binding))
+        self.assertIsNone(self.store.consume_vk_oauth_transaction(state, binding))
+
+    def test_vk_oauth_transaction_rejects_expired_ttl(self):
+        state, binding, now = "vk-state-expired-123456789", "b" * 48, 1000
+        self.store.create_vk_oauth_transaction(state, "v" * 48, binding, now=now)
+        self.assertIsNone(self.store.consume_vk_oauth_transaction(state, binding, now=1600))
+
+    def test_vk_oauth_transaction_rejects_wrong_browser_binding(self):
+        state = "vk-state-wrong-browser-123456"
+        self.store.create_vk_oauth_transaction(state, "v" * 48, "b" * 48)
+        self.assertIsNone(self.store.consume_vk_oauth_transaction(state, "x" * 48))
+        self.assertIsNotNone(self.store.get_vk_oauth_transaction(state))
+
+    def test_parallel_vk_oauth_consumption_succeeds_once(self):
+        state, binding = "vk-state-parallel-123456789", "b" * 48
+        self.store.create_vk_oauth_transaction(state, "v" * 48, binding)
+        barrier = threading.Barrier(2)
+        results = []
+        errors = []
+        def consume():
+            try:
+                barrier.wait(timeout=5)
+                results.append(self.store.consume_vk_oauth_transaction(state, binding))
+            except Exception as exc:
+                errors.append(exc)
+        threads = [threading.Thread(target=consume) for _ in range(2)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join(timeout=10)
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
+        self.assertEqual(sum(result is not None for result in results), 1)
+
+    def test_expired_vk_oauth_transactions_are_deleted(self):
+        now = 1000
+        self.store.create_vk_oauth_transaction("vk-state-old-1234567890", "v" * 48, "b" * 48, now=now)
+        self.store.create_vk_oauth_transaction("vk-state-live-1234567890", "w" * 48, "c" * 48, now=now)
+        deleted = self.store.delete_expired_vk_oauth_transactions(now=1600)
+        self.assertEqual(deleted, 2)
 
 if __name__ == "__main__":
     unittest.main()

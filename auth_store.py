@@ -406,6 +406,99 @@ class AuthStore:
             conn.commit()
             return user_id, created
 
+    @staticmethod
+    def _vk_state_hash(state: str) -> str:
+        return hashlib.sha256(state.encode("utf-8")).hexdigest()
+
+    def create_vk_oauth_transaction(
+        self, state: str, code_verifier: str, browser_binding: str,
+        lifetime_seconds: int = 600, *, now: int | None = None,
+    ) -> str:
+        if not isinstance(state, str) or not 20 <= len(state) <= 256:
+            raise ValueError("invalid VK OAuth state")
+        if not isinstance(code_verifier, str) or not 43 <= len(code_verifier) <= 128:
+            raise ValueError("invalid VK PKCE verifier")
+        if not isinstance(browser_binding, str) or not 32 <= len(browser_binding) <= 256:
+            raise ValueError("invalid VK browser binding")
+        if not 60 <= int(lifetime_seconds) <= 900:
+            raise ValueError("invalid VK transaction lifetime")
+        timestamp = int(time.time()) if now is None else int(now)
+        state_hash = self._vk_state_hash(state)
+        browser_hash = self._token_hash(browser_binding)
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DELETE FROM vk_oauth_transactions WHERE expires_at <= ?", (timestamp,))
+            conn.execute(
+                """INSERT INTO vk_oauth_transactions
+                   (state_hash, code_verifier, browser_hash, created_at, expires_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (state_hash, code_verifier, browser_hash, timestamp,
+                 timestamp + int(lifetime_seconds)),
+            )
+            conn.commit()
+        return state_hash
+
+    def get_vk_oauth_transaction(
+        self, state: str, *, now: int | None = None,
+    ) -> dict[str, Any] | None:
+        if not isinstance(state, str) or not 20 <= len(state) <= 256:
+            return None
+        timestamp = int(time.time()) if now is None else int(now)
+        state_hash = self._vk_state_hash(state)
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT state_hash, code_verifier, browser_hash, created_at, expires_at
+                   FROM vk_oauth_transactions
+                   WHERE state_hash = ? AND consumed_at IS NULL AND expires_at > ?""",
+                (state_hash, timestamp),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def consume_vk_oauth_transaction(
+        self, state: str, browser_binding: str, *, now: int | None = None,
+    ) -> dict[str, Any] | None:
+        if (not isinstance(state, str) or not 20 <= len(state) <= 256
+                or not isinstance(browser_binding, str)
+                or not 32 <= len(browser_binding) <= 256):
+            return None
+        timestamp = int(time.time()) if now is None else int(now)
+        state_hash = self._vk_state_hash(state)
+        browser_hash = self._token_hash(browser_binding)
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """SELECT code_verifier, browser_hash, created_at, expires_at
+                   FROM vk_oauth_transactions
+                   WHERE state_hash = ? AND browser_hash = ?
+                     AND consumed_at IS NULL AND expires_at > ?""",
+                (state_hash, browser_hash, timestamp),
+            ).fetchone()
+            if not row:
+                conn.rollback()
+                return None
+            cursor = conn.execute(
+                """UPDATE vk_oauth_transactions SET consumed_at = ?
+                   WHERE state_hash = ? AND browser_hash = ?
+                     AND consumed_at IS NULL AND expires_at > ?""",
+                (timestamp, state_hash, browser_hash, timestamp),
+            )
+            if cursor.rowcount != 1:
+                conn.rollback()
+                return None
+            conn.commit()
+            return dict(row)
+
+    def delete_expired_vk_oauth_transactions(self, *, now: int | None = None) -> int:
+        timestamp = int(time.time()) if now is None else int(now)
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            cursor = conn.execute(
+                "DELETE FROM vk_oauth_transactions WHERE expires_at <= ?",
+                (timestamp,),
+            )
+            conn.commit()
+            return cursor.rowcount
+
     def create_oidc_transaction(
         self,
         state: str,
