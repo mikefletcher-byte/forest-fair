@@ -15,7 +15,7 @@ python optimize.py
 if errorlevel 1 goto :fail
 
 echo [2/5] Checking required files...
-for %%F in (bot.py auth_api.py auth_store.py auth_email.py telegram_auth.py telegram_oidc.py auth_schema.sql deploy_remote.sh) do (
+for %%F in (bot.py vk_auth.py auth_api.py auth_store.py auth_email.py telegram_auth.py telegram_oidc.py auth_schema.sql deploy_remote.sh) do (
     if not exist "%%F" (
         echo ERROR: Missing local file %%F
         goto :fail
@@ -31,7 +31,7 @@ echo [3/5] Preparing remote staging directory...
 if errorlevel 1 goto :fail
 
 echo [4/5] Uploading backend files and deployment script to staging...
-"%SCP%" -i "%SSH_KEY%" -o UserKnownHostsFile="%KNOWN_HOSTS%" -o StrictHostKeyChecking=yes -P 22 bot.py auth_api.py auth_store.py auth_email.py telegram_auth.py telegram_oidc.py auth_schema.sql deploy_remote.sh %VPS%:%REMOTE_STAGE%/
+"%SCP%" -i "%SSH_KEY%" -o UserKnownHostsFile="%KNOWN_HOSTS%" -o StrictHostKeyChecking=yes -P 22 bot.py vk_auth.py auth_api.py auth_store.py auth_email.py telegram_auth.py telegram_oidc.py auth_schema.sql deploy_remote.sh %VPS%:%REMOTE_STAGE%/
 if errorlevel 1 goto :fail
 
 echo [5/5] Running remote deployment with backup, health check and rollback...
