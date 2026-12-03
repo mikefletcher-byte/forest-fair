@@ -60,7 +60,7 @@ class VKHTTPFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(morsel["samesite"],"Lax"); self.assertEqual(morsel["path"],"/api/auth/vk/callback")
     async def test_callback_success_profile_identity_ticket_and_shared_config(self):
         _,_,state,cookie,binding=await self.begin()
-        self.http.replies=[(200,{"state":state,"access_token":"secret-token"}),(200,{"user_id":987})]
+        self.http.replies=[(200,{"state":state,"access_token":"secret-token"}),(200,{"user":{"user_id":987}})]
         response=await self.callback(state,cookie,binding)
         self.assertEqual(response.status,302); self.assertIn("vk_ticket=",response.headers["Location"])
         self.assertEqual(self.http.calls[0][0],VK_TOKEN_URL); self.assertEqual(self.http.calls[1][0],VK_USER_INFO_URL)
@@ -85,7 +85,7 @@ class VKHTTPFlowTests(unittest.IsolatedAsyncioTestCase):
         existing,_=self.store.get_or_create_user_for_identity("telegram","existing")
         self.store.link_identity(existing,"vk","987")
         _,_,state,cookie,binding=await self.begin()
-        self.http.replies=[(200,{"state":state,"access_token":"x"}),(200,{"user_id":987})]
+        self.http.replies=[(200,{"state":state,"access_token":"x"}),(200,{"user":{"user_id":987}})]
         response=await self.callback(state,cookie,binding)
         self.assertEqual(self.store.get_user_for_identity("vk","987")["user_id"],existing)
         self.assertEqual(self.store._connect().__class__.__name__, "_GeneratorContextManager")
@@ -93,6 +93,13 @@ class VKHTTPFlowTests(unittest.IsolatedAsyncioTestCase):
         one=await self.client.post("/api/auth/telegram/oidc/exchange",json={"ticket":ticket})
         two=await self.client.post("/api/auth/telegram/oidc/exchange",json={"ticket":ticket})
         self.assertEqual(one.status,200); self.assertEqual(two.status,401)
+
+    async def test_profile_without_nested_user_id_is_rejected(self):
+        _,_,state,cookie,binding=await self.begin()
+        self.http.replies=[(200,{"state":state,"access_token":"x"}),(200,{"user_id":987})]
+        response=await self.callback(state,cookie,binding)
+        self.assertIn("vk_error=login_failed",response.headers["Location"])
+        self.assertIsNone(self.store.get_user_for_identity("vk","987"))
 
     async def test_cancel_token_and_profile_errors_create_no_identity(self):
         _,_,state,cookie,binding=await self.begin()
