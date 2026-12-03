@@ -137,7 +137,8 @@ async def handle_vk_auth_callback(request: web.Request) -> web.Response:
         if profile_response.status != 200:
             fail("login_failed")
         profile = await profile_response.json()
-        vk_id = profile.get("user_id") if isinstance(profile, dict) else None
+        user = profile.get("user") if isinstance(profile, dict) else None
+        vk_id = user.get("user_id") if isinstance(user, dict) else None
         if not isinstance(vk_id, (str, int)) or not str(vk_id).isdigit() or int(vk_id) <= 0:
             fail("login_failed")
         user_id, _ = store.get_or_create_user_for_identity("vk", str(vk_id))
