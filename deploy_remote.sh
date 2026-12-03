@@ -8,6 +8,7 @@ APP_ROOT="/root"
 SERVICE="forestbot.service"
 FILES=(
   bot.py
+  vk_auth.py
   auth_api.py
   auth_store.py
   auth_email.py
