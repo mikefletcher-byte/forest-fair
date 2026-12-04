@@ -6,9 +6,11 @@ import os
 import random
 import re
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from html import escape
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatAction, ChatType, ParseMode
@@ -27,7 +29,8 @@ import aiohttp
 from aiohttp import web
 
 from auth_store import AuthStore, InactiveUser
-from auth_api import get_bearer_session, attach_order_owner, list_orders_for_user
+from auth_api import get_bearer_session, list_orders_for_user
+from cart import CartError, find_checkout, json_object, load_catalog, open_cart, response, session_user
 from auth_email import EmailCodeService
 from email_auth_api import register_email_auth_routes
 from telegram_auth import TelegramInitDataError, verify_telegram_init_data
@@ -190,57 +193,77 @@ async def register_customer_order(user_id: int, full_name: str):
 # БАЗА ЗАКАЗОВ И СТАТУСОВ
 # =====================================================================
 def load_orders() -> dict:
-    if os.path.exists(ORDERS_FILE):
+    try:
+        with open(ORDERS_FILE, "r", encoding="utf-8") as f:
+            orders = json.load(f)
+    except FileNotFoundError:
+        return {}
+    if not isinstance(orders, dict):
+        raise ValueError("Invalid orders file")
+    return orders
+
+
+def write_orders(orders):
+    directory = os.path.dirname(os.path.abspath(ORDERS_FILE))
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as file:
+        temp_path = file.name
         try:
-            with open(ORDERS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
-    return {}
+            json.dump(orders, file, ensure_ascii=False, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        except BaseException:
+            file.close()
+            os.unlink(temp_path)
+            raise
+    try:
+        os.replace(temp_path, ORDERS_FILE)
+        if os.name == "posix":
+            directory_fd = os.open(directory, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+    finally:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
 
 
 async def save_orders_async(data: dict):
     async with FILE_LOCK:
         try:
-            with open(ORDERS_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            write_orders(data)
         except Exception as e:
             logging.warning("Ошибка сохранения orders.json: %s", e)
 
 
-async def create_saved_order(data: dict, tg_user_id=None, user_id=None) -> dict:
-    async with FILE_LOCK:
-        orders = load_orders()
-        next_num = 101 + len(orders)
+def create_saved_order(orders, data, user_id, cart_revision):
+    next_num = 101 + len(orders)
+    order_id = str(next_num)
+    while order_id in orders:
+        next_num += 1
         order_id = str(next_num)
-        while order_id in orders:
-            next_num += 1
-            order_id = str(next_num)
 
-        now_str = time.strftime("%d.%m.%Y %H:%M", time.localtime())
-        record = {
-            "order_id": order_id,
-            "created_at": now_str,
-            "customer_name": data.get("customer_name", "Покупатель"),
-            "phone": data.get("phone", "Не указан"),
-            "address": data.get("address", "Не указан"),
-            "delivery_method": data.get("delivery_method", "Курьер / Доставка"),
-            "payment_method": data.get("payment_method", "Переводом"),
-            "items": data.get("items", []),
-            "total": data.get("total", 0),
-            "status_code": "new",
-            "status_text": "🟡 Принят, ожидает подтверждения менеджера",
-            "track_number": "",
-            "tg_user_id": tg_user_id,
-            "user_id": int(user_id) if user_id is not None else None,
-        }
-        orders[order_id] = record
-        try:
-            with open(ORDERS_FILE, "w", encoding="utf-8") as f:
-                json.dump(orders, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            logging.warning("Ошибка сохранения orders.json: %s", e)
-        return record
+    now_str = time.strftime("%d.%m.%Y %H:%M", time.localtime())
+    record = {
+        "order_id": order_id,
+        "created_at": now_str,
+        "customer_name": data.get("customer_name", "Покупатель"),
+        "phone": data.get("phone", "Не указан"),
+        "address": data.get("address", "Не указан"),
+        "delivery_method": data.get("delivery_method", "Курьер / Доставка"),
+        "payment_method": data.get("payment_method", "Переводом"),
+        "items": data.get("items", []),
+        "total": data.get("total", 0),
+        "status_code": "new",
+        "status_text": "🟡 Принят, ожидает подтверждения менеджера",
+        "track_number": "",
+        "tg_user_id": None,
+        "user_id": user_id,
+        "cart_revision": cart_revision,
+    }
+    orders[order_id] = record
+    write_orders(orders)
+    return record
 
 
 def get_logo_image():
@@ -1532,63 +1555,74 @@ async def handle_options(request: web.Request):
     return web.Response(status=200, headers=cors_headers(request))
 
 
-async def handle_external_order(request: web.Request):
-    auth_store: AuthStore = request.app["auth_store"]
-    session = get_bearer_session(
-        auth_store, request.headers.get("Authorization")
-    )
-    if not session:
-        return web.json_response(
-            {"ok": False, "error": "unauthorized"},
-            status=401,
-            headers={**cors_headers(request), "Cache-Control": "no-store"},
-        )
-
-    bot: Bot = request.app["bot"]
+async def handle_cart(request: web.Request):
+    cors = cors_headers(request)
     try:
-        data = await request.json()
-        data = attach_order_owner(data, int(session["user_id"]))
-        customer_name = (
-            data.get("customer_name", "").strip() or "Покупатель из приложения"
-        )
-        data["customer_name"] = customer_name
-        source_label = data.get("source", "Веб-приложение (PWA / Браузер)")
+        user_id = session_user(request)
+        data = await json_object(request) if request.method == "POST" else {}
+        skipped = []
+        async with FILE_LOCK:
+            with open_cart(request.app["auth_store"], user_id, request.app["order_catalog"],
+                           load_orders()) as cart:
+                if request.path.endswith("/merge"):
+                    skipped = cart.merge(data)
+                elif request.method == "POST":
+                    cart.update(data)
+                result = cart.view()
+        return response({"ok": True, "cart": result, "skipped": skipped}, cors)
+    except CartError as exc:
+        return response(exc.payload, cors, exc.status)
+    except Exception:
+        logging.exception("Ошибка доступа к корзине")
+        return response({"ok": False, "error": "cart_unavailable"}, cors, 500)
 
-        saved_order = await create_saved_order(
-            data, tg_user_id=None, user_id=int(session["user_id"])
-        )
-        order_id = saved_order["order_id"]
-        core_order_text = format_order_core_text(data, order_id=order_id)
 
-        manager_notification = (
-            "🌐 <b>НОВЫЙ ЗАКАЗ #" + order_id + " ИЗ ПРИЛОЖЕНИЯ!</b> 🔥\n\n"
-            "👤 <b>Имя покупателя:</b> " + customer_name + "\n"
-            "📲 <b>Источник:</b> " + source_label + "\n"
-            "💡 <i>Добавить трек-номер:</i> <code>/track "
-            + order_id
-            + " ТРЕК</code>\n"
-            "➖➖➖➖➖➖➖➖➖➖➖➖\n" + core_order_text
-        )
+async def handle_external_order(request: web.Request):
+    cors = cors_headers(request)
+    try:
+        user_id = session_user(request)
+        data = await json_object(request)
+        revision = data.get("revision")
+        if type(revision) is not int or revision < 0:
+            raise CartError("checkout_refresh_required", 409)
+        order_data = None
+        async with FILE_LOCK:
+            orders = load_orders()
+            with open_cart(request.app["auth_store"], user_id, request.app["order_catalog"],
+                           orders) as cart:
+                saved_order = find_checkout(orders, user_id, revision)
+                if saved_order is None:
+                    order_data = cart.order_data(data)
+                    saved_order = create_saved_order(orders, order_data, user_id, revision)
+                    cart.save({})
+                result = cart.view()
 
-        kb = get_manager_order_kb(order_id, tg_user_id=None, full_name=customer_name)
-        await send_manager_alerts(bot, manager_notification, kb)
-        return web.json_response(
-            {"ok": True, "order": saved_order},
-            headers={**cors_headers(request), "Cache-Control": "no-store"},
-        )
-    except (json.JSONDecodeError, UnicodeDecodeError, ValueError, AttributeError):
-        return web.json_response(
-            {"ok": False, "error": "invalid_order"},
-            status=400,
-            headers={**cors_headers(request), "Cache-Control": "no-store"},
-        )
+        if order_data is not None:
+            order_id = saved_order["order_id"]
+            customer_name = order_data["customer_name"]
+            # The existing formatter targets Telegram HTML.
+            safe_data = {key: escape(value) if isinstance(value, str) else value
+                         for key, value in order_data.items()}
+            safe_data["items"] = [{**item, "title": escape(item["title"])}
+                                  for item in order_data["items"]]
+            manager_notification = (
+                f"🌐 <b>НОВЫЙ ЗАКАЗ #{order_id} ИЗ ПРИЛОЖЕНИЯ!</b> 🔥\n\n"
+                f"👤 <b>Имя покупателя:</b> {escape(customer_name)}\n"
+                f"📲 <b>Источник:</b> {safe_data['source']}\n"
+                f"💡 <i>Добавить трек-номер:</i> <code>/track {order_id} ТРЕК</code>\n"
+                "➖➖➖➖➖➖➖➖➖➖➖➖\n" + format_order_core_text(safe_data, order_id)
+            )
+            try:
+                kb = get_manager_order_kb(order_id, tg_user_id=None, full_name=customer_name)
+                await send_manager_alerts(request.app["bot"], manager_notification, kb)
+            except Exception:
+                logging.exception("Ошибка уведомления о заказе %s", order_id)
+        return response({"ok": True, "order": saved_order, "cart": result}, cors)
+    except CartError as exc:
+        return response(exc.payload, cors, exc.status)
     except Exception:
         logging.exception("Ошибка приема авторизованного заказа")
-        return web.json_response(
-            {"ok": False, "error": "order_unavailable"},
-            status=500,
-            headers={**cors_headers(request), "Cache-Control": "no-store"},
-        )
+        return response({"ok": False, "error": "order_unavailable"}, cors, 500)
 
 
 async def handle_get_orders(request: web.Request):
@@ -1620,6 +1654,7 @@ async def handle_get_orders(request: web.Request):
 
 
 async def start_http_api(bot: Bot):
+    order_catalog = load_catalog()
     auth_store = AuthStore(AUTH_DB_FILE)
     auth_store.initialize()
     app = web.Application(client_max_size=16_384)
@@ -1631,6 +1666,7 @@ async def start_http_api(bot: Bot):
     )
     app["bot"] = bot
     app["auth_store"] = auth_store
+    app["order_catalog"] = order_catalog
     try:
         app["email_code_service"] = (
             EmailCodeService(
@@ -1681,6 +1717,10 @@ async def start_http_api(bot: Bot):
     app.router.add_get("/api/auth/me", handle_auth_me)
     app.router.add_route("OPTIONS", "/api/auth/logout", handle_options)
     app.router.add_post("/api/auth/logout", handle_auth_logout)
+    for path in ("/api/cart", "/api/cart/merge"):
+        app.router.add_route("OPTIONS", path, handle_options)
+        app.router.add_post(path, handle_cart)
+    app.router.add_get("/api/cart", handle_cart)
     app.router.add_route("OPTIONS", "/api/order", handle_options)
     app.router.add_post("/api/order", handle_external_order)
     app.router.add_route("OPTIONS", "/api/orders", handle_options)

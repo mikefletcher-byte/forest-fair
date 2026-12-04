@@ -20,6 +20,28 @@ open("sw.js", "w", encoding="utf-8").write(sw_code)
 html = open("index.htm", "r", encoding="utf-8").read().replace("\u00a0", " ")
 open("index.htm", "w", encoding="utf-8").write(html)
 
+# The web catalog owns product definitions; publish a server-side price snapshot.
+catalog_source = html.split("var products = [", 1)[1].split("\n        ];", 1)[0]
+catalog = {}
+for block in re.findall(r"\{\n([\s\S]*?)\n            \}", catalog_source):
+    fields = dict(re.findall(r"^\s*(\w+):\s*(.+?)(?:,)?$", block, re.M))
+    product_id = json.loads(fields["id"])
+    if not re.fullmatch(r"[a-z0-9_]{1,64}", product_id) or product_id in catalog:
+        raise ValueError(f"Invalid or duplicate catalog ID: {product_id}")
+    catalog[product_id] = {
+        name: json.loads(fields[name]) for name in ("title", "baseGrams", "basePrice", "minGrams")
+    }
+    catalog[product_id]["available"] = json.loads(fields.get("available", "true"))
+    if (type(catalog[product_id]["available"]) is not bool
+            or not all(type(catalog[product_id][name]) is int and catalog[product_id][name] > 0
+                       for name in ("baseGrams", "basePrice", "minGrams"))):
+        raise ValueError(f"Invalid pricing fields for {product_id}")
+if not catalog or len(catalog) != len(re.findall(r"^\s*id:", catalog_source, re.M)):
+    raise ValueError("Could not build the complete order pricing catalog")
+with open("order_catalog.json", "w", encoding="utf-8", newline="\n") as output:
+    json.dump(catalog, output, ensure_ascii=False, indent=2)
+    output.write("\n")
+
 # 4. СОЗДАЕМ PNG-ИКОНКИ И ВШИВАЕМ МАНИФЕСТ ПРЯМО В INDEX.HTML
 logo_path = next((f for f in ["logo.jpg", "logo.jpeg", "logo.png"] if os.path.exists(f)), None)
 if not logo_path and os.path.exists("Pictures"):

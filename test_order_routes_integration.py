@@ -6,12 +6,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 import bot
 from auth_store import AuthStore
+from cart import Cart
 
 
 class OrderRouteIntegrationTests(unittest.IsolatedAsyncioTestCase):
@@ -39,7 +41,12 @@ class OrderRouteIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         app = web.Application(client_max_size=16_384)
         app["auth_store"] = self.store
+        self.catalog = bot.load_catalog()
+        app["order_catalog"] = self.catalog
         app["bot"] = object()
+        app.router.add_get("/api/cart", bot.handle_cart)
+        app.router.add_post("/api/cart", bot.handle_cart)
+        app.router.add_post("/api/cart/merge", bot.handle_cart)
         app.router.add_post("/api/order", bot.handle_external_order)
         app.router.add_get("/api/orders", bot.handle_get_orders)
         self.client = TestClient(TestServer(app))
@@ -57,7 +64,7 @@ class OrderRouteIntegrationTests(unittest.IsolatedAsyncioTestCase):
             "customer_name": "Тестовый покупатель",
             "phone": "+79990000000",
             "address": "Томск, тестовый адрес",
-            "delivery_method": "Самовывоз",
+            "delivery": "pickup",
             "payment_method": "Наличными",
             "items": [{"title": "Тестовый товар", "grams": 50, "subtotal": 1000}],
             "total": 1000,
@@ -67,6 +74,26 @@ class OrderRouteIntegrationTests(unittest.IsolatedAsyncioTestCase):
             payload["user_id"] = user_id
         return payload
 
+    def headers(self, token=None):
+        return {"Authorization": "Bearer " + (token or self.token_a)}
+
+    async def update_cart(self, revision=0, grams=50, token=None, product="gaba_tea"):
+        return await self.client.post(
+            "/api/cart", headers=self.headers(token),
+            json={"revision": revision, "id": product, "grams": grams, "user_id": self.user_b},
+        )
+
+    async def get_cart(self, token=None):
+        response = await self.client.get("/api/cart", headers=self.headers(token))
+        self.assertEqual(response.status, 200)
+        return (await response.json())["cart"]
+
+    async def order_from(self, cart, **overrides):
+        payload = self.order_payload(user_id=self.user_b)
+        payload.update(revision=cart["revision"], quote=cart["quote"])
+        payload.update(overrides)
+        return await self.client.post("/api/order", json=payload, headers=self.headers())
+
     async def test_post_without_session_returns_401_and_does_not_create_order(self):
         response = await self.client.post("/api/order", json=self.order_payload())
         self.assertEqual(response.status, 401)
@@ -74,16 +101,17 @@ class OrderRouteIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.manager_alert.assert_not_awaited()
 
     async def test_post_uses_authenticated_owner_and_preserves_manager_alert(self):
-        response = await self.client.post(
-            "/api/order",
-            json=self.order_payload(user_id=self.user_b),
-            headers={"Authorization": "Bearer " + self.token_a},
-        )
+        self.assertEqual((await self.update_cart()).status, 200)
+        cart = await self.get_cart()
+        response = await self.order_from(cart, total=1, goods_total=1, delivery_cost=-500)
         self.assertEqual(response.status, 200)
         payload = await response.json()
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["order"]["user_id"], self.user_a)
         self.assertNotEqual(payload["order"]["user_id"], self.user_b)
+        self.assertEqual(payload["order"]["total"], self.catalog["gaba_tea"]["basePrice"])
+        self.assertEqual(payload["order"]["items"][0]["id"], "gaba_tea")
+        self.assertEqual(payload["cart"]["items"], [])
         self.manager_alert.assert_awaited_once()
         notification = self.manager_alert.await_args.args[1]
         self.assertIn(payload["order"]["order_id"], notification)
@@ -91,6 +119,79 @@ class OrderRouteIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         saved = json.loads(self.orders_path.read_text(encoding="utf-8"))
         self.assertEqual(saved[payload["order"]["order_id"]]["user_id"], self.user_a)
+
+    async def test_changes_are_versioned_persistent_and_isolated(self):
+        self.assertEqual((await self.client.get("/api/cart")).status, 401)
+        self.assertEqual((await self.update_cart(grams=True)).status, 400)
+        self.assertEqual((await self.update_cart(product="invalid")).status, 409)
+        first, second = await asyncio.gather(self.update_cart(), self.update_cart(grams=70))
+        self.assertEqual(sorted([first.status, second.status]), [200, 409])
+        self.assertEqual((await self.get_cart(self.token_b))["items"], [])
+        self.store.initialize()
+        self.store.revoke_session(self.user_a, self.session_a_id)
+        _, replacement_token, _ = self.store.create_session(self.user_a)
+        cart = await self.get_cart(replacement_token)
+        self.assertEqual(cart["revision"], 1)
+        self.assertEqual((await self.update_cart(1, 150, replacement_token)).status, 200)
+        self.assertEqual((await self.get_cart(replacement_token))["items"][0]["grams"], 150)
+        self.assertEqual((await self.update_cart(2, 0, replacement_token)).status, 200)
+        self.assertEqual((await self.get_cart(replacement_token))["items"], [])
+
+    async def test_guest_merge_is_idempotent_and_handles_overlapping_weights(self):
+        self.assertEqual((await self.update_cart(grams=200)).status, 200)
+        draft = {"draft_id": str(uuid4()), "items": {"gaba_tea": 100, "puer_tea": 50}}
+        for token in (self.token_a, self.token_a, self.token_b):
+            result = await self.client.post("/api/cart/merge", json=draft, headers=self.headers(token))
+            self.assertEqual(result.status, 200)
+        cart = await self.get_cart()
+        self.assertEqual(cart["revision"], 2)
+        self.assertEqual({line["id"]: line["grams"] for line in cart["items"]},
+                         {"gaba_tea": 200, "puer_tea": 50})
+        self.assertEqual((await self.get_cart(self.token_b))["items"], [])
+        result = await self.client.post("/api/cart", json={"revision": 2, "clear": True},
+                                        headers=self.headers())
+        self.assertEqual((await result.json())["cart"]["items"], [])
+        await self.client.post("/api/cart/merge", json=draft, headers=self.headers())
+        self.assertEqual((await self.get_cart())["items"], [])
+
+    async def test_price_and_availability_conflicts_preserve_cart(self):
+        await self.update_cart()
+        cart = await self.get_cart()
+        self.catalog["gaba_tea"]["basePrice"] += 200
+        result = await self.order_from(cart)
+        self.assertEqual((await result.json())["error"], "cart_price_changed")
+        cart = await self.get_cart()
+        self.catalog["gaba_tea"]["available"] = False
+        result = await self.order_from(cart)
+        self.assertEqual((await result.json())["error"], "item_unavailable")
+        self.assertEqual(len((await self.get_cart())["items"]), 1)
+        self.assertFalse(self.orders_path.exists())
+
+    async def test_write_failure_keeps_cart_and_retry_creates_one_order(self):
+        await self.update_cart()
+        cart = await self.get_cart()
+        with patch.object(bot, "write_orders", side_effect=OSError("test I/O failure")):
+            with self.assertLogs(level="ERROR"):
+                self.assertEqual((await self.order_from(cart)).status, 500)
+        self.assertEqual(await self.get_cart(), cart)
+        first, second = await asyncio.gather(self.order_from(cart), self.order_from(cart))
+        self.assertEqual([first.status, second.status], [200, 200])
+        self.assertEqual((await first.json())["order"], (await second.json())["order"])
+        self.assertEqual(len(json.loads(self.orders_path.read_text(encoding="utf-8"))), 1)
+        self.manager_alert.assert_awaited_once()
+
+    async def test_recovers_cart_if_order_was_written_before_cart_commit(self):
+        await self.update_cart()
+        cart = await self.get_cart()
+        # Simulate interruption just after the durable order write.
+        with patch.object(Cart, "save", side_effect=OSError("test commit interruption")):
+            with self.assertLogs(level="ERROR"):
+                result = await self.order_from(cart)
+        self.assertEqual(result.status, 500)
+        self.assertEqual((await self.get_cart())["items"], [])
+        result = await self.order_from(cart)
+        self.assertEqual(result.status, 200)
+        self.assertEqual(len(json.loads(self.orders_path.read_text(encoding="utf-8"))), 1)
 
     async def test_get_requires_session_and_ignores_phone_or_ids_query(self):
         self.orders_path.write_text(

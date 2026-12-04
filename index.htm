@@ -277,7 +277,8 @@
 
         .top-actions-bar {
             margin: 10px 14px 4px;
-            display: flex;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
             gap: 8px;
         }
 
@@ -331,7 +332,7 @@
                 grid-template-columns: 1fr;
             }
             .top-actions-bar {
-                flex-direction: column;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
             }
         }
 
@@ -990,6 +991,33 @@
             font-size: 11.5px;
             margin: 5px 0;
         }
+
+        .cart-badge { min-width: 22px; border-radius: 999px; padding: 2px 6px; background: var(--accent-gold); color: #14110e; }
+        .cart-dialog { inset: 0; margin: auto; width: min(660px, calc(100% - 24px)); max-width: none; max-height: 90dvh; padding: 0; border: 0; background: transparent; color: var(--text-main); }
+        .cart-dialog::backdrop { background: rgba(5, 12, 9, .8); }
+        .cart-dialog .modal-box { box-sizing: border-box; width: 100%; max-width: none; max-height: 90dvh; }
+        .cart-heading, .cart-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+        .cart-heading .modal-title { margin: 0; }
+        .cart-heading .cart-text-btn { min-width: 40px; }
+        .cart-items { list-style: none; padding: 0; margin: 12px 0; }
+        .cart-empty { text-align: center; color: var(--text-muted); padding: 26px 0; }
+        .cart-line { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--card-border); }
+        .cart-photo { width: 58px; height: 58px; object-fit: cover; border-radius: 10px; }
+        .cart-description { grid-column: 2; overflow-wrap: anywhere; }
+        .cart-meta { font-size: 12px; color: var(--text-muted); margin: 5px 0; }
+        .cart-line-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+        .cart-line-controls .cart-weight { width: 78px; padding: 7px; }
+        .cart-line-controls .modal-back-btn { flex: 0 0 auto; padding: 7px 9px; }
+        .cart-text-btn { background: none; border: 0; color: var(--accent-gold); text-decoration: underline; cursor: pointer; min-height: 36px; }
+        .cart-dialog button:disabled { opacity: .5; cursor: default; }
+        .cart-line-sum, .cart-footer strong { color: var(--accent-gold); white-space: nowrap; }
+        @media (max-width: 440px) {
+            .cart-dialog .modal-box { padding: 13px; }
+            .cart-line { grid-template-columns: 44px minmax(0, 1fr); gap: 6px 9px; }
+            .cart-photo { width: 44px; height: 44px; }
+            .cart-line-sum { grid-column: 2; }
+            .cart-dialog .modal-actions { flex-direction: column-reverse; }
+        }
     </style>
 </head>
 <body>
@@ -1042,6 +1070,9 @@
         <!-- Верхняя панель: Установка приложения + Мои заказы (Статус) -->
         <div class="top-actions-bar">
             <button id="authOpenBtn" class="auth-btn" onclick="openAuthModal()">👤 <span id="authOpenBtnLabel">Войти / Мой аккаунт</span></button>
+            <button type="button" id="cartOpenBtn" class="install-pwa-btn" onclick="openCart()">
+                <span aria-hidden="true">🛒</span> Корзина <span id="cartBadge" class="cart-badge">0</span>
+            </button>
             <button id="pwaInstallBtn" class="install-pwa-btn" onclick="installPWA()">
                 📲 <span>Установить приложение</span>
             </button>
@@ -1128,10 +1159,30 @@
             <span id="cartCountLabel" class="cart-total-label">Позиций: 0</span>
             <span id="cartTotalPrice" class="cart-total-price">0 ₽</span>
         </div>
-        <button class="checkout-btn" onclick="openCheckoutModal()">📦 Оформить заказ</button>
+        <button class="checkout-btn" onclick="openCart()">🛒 Корзина</button>
     </div>
 
-    <div id="authModal" class="modal-overlay" onclick="if(event.target===this) closeAuthModal()"><div class="modal-box"><div class="modal-title">👤 Аккаунт Forest Fair</div><div class="modal-subtitle">Войдите, чтобы оформлять заказы и видеть историю</div><div id="authModalMessage" class="delivery-summary-box" aria-live="polite">Выберите способ входа.</div><button type="button" id="telegramLoginBtn" class="auth-provider-btn" onclick="loginWithTelegram()">✈️ Продолжить через Telegram</button><button type="button" id="emailLoginToggle" class="auth-provider-btn" onclick="toggleEmailLogin()">✉️ Войти по электронной почте</button><div id="emailLoginForm" style="display:none;margin:4px 0 10px;"><label class="form-label" for="emailLoginAddress">Электронная почта</label><input id="emailLoginAddress" class="form-input" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="name@example.com" required style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailRequestBtn" class="auth-provider-btn" onclick="requestEmailCode()">Отправить код</button><div id="emailOtpSection" style="display:none;margin-top:8px;"><label class="form-label" for="emailLoginCode">Шестизначный код из письма</label><input id="emailLoginCode" class="form-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailConfirmBtn" class="auth-provider-btn" onclick="confirmEmailLogin()">Подтвердить и войти</button><button type="button" id="emailResendBtn" class="auth-provider-btn" onclick="resendEmailCode()" disabled>Отправить повторно</button><div id="emailResendCountdown" style="font-size:12px;color:#c5d0c7;text-align:center;min-height:16px;"></div></div></div><button type="button" id="vkLoginBtn" class="auth-provider-btn" onclick="loginWithVK()">🔵 Войти через VK ID</button><div class="modal-actions"><button type="button" class="modal-back-btn" style="width:100%;" onclick="closeAuthModal()">Закрыть</button><button type="button" id="authLogoutBtn" class="modal-back-btn" style="display:none;flex:1;" onclick="logoutForestFair()">Выйти</button></div></div></div>
+    <div id="authModal" class="modal-overlay" onclick="if(event.target===this) closeAuthModal()"><div class="modal-box"><div class="modal-title">👤 Аккаунт Forest Fair</div><div class="modal-subtitle">Войдите, чтобы синхронизировать корзину, оформлять заказы и видеть историю</div><div id="authModalMessage" class="delivery-summary-box" aria-live="polite">Выберите способ входа.</div><button type="button" id="telegramLoginBtn" class="auth-provider-btn" onclick="loginWithTelegram()">✈️ Продолжить через Telegram</button><button type="button" id="emailLoginToggle" class="auth-provider-btn" onclick="toggleEmailLogin()">✉️ Войти по электронной почте</button><div id="emailLoginForm" style="display:none;margin:4px 0 10px;"><label class="form-label" for="emailLoginAddress">Электронная почта</label><input id="emailLoginAddress" class="form-input" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="name@example.com" required style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailRequestBtn" class="auth-provider-btn" onclick="requestEmailCode()">Отправить код</button><div id="emailOtpSection" style="display:none;margin-top:8px;"><label class="form-label" for="emailLoginCode">Шестизначный код из письма</label><input id="emailLoginCode" class="form-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailConfirmBtn" class="auth-provider-btn" onclick="confirmEmailLogin()">Подтвердить и войти</button><button type="button" id="emailResendBtn" class="auth-provider-btn" onclick="resendEmailCode()" disabled>Отправить повторно</button><div id="emailResendCountdown" style="font-size:12px;color:#c5d0c7;text-align:center;min-height:16px;"></div></div></div><button type="button" id="vkLoginBtn" class="auth-provider-btn" onclick="loginWithVK()">🔵 Войти через VK ID</button><div class="modal-actions"><button type="button" class="modal-back-btn" style="width:100%;" onclick="closeAuthModal()">Закрыть</button><button type="button" id="authLogoutBtn" class="modal-back-btn" style="display:none;flex:1;" onclick="logoutForestFair()">Выйти</button></div></div></div>
+
+    <dialog id="cartDialog" class="cart-dialog" aria-labelledby="cartTitle" onclick="if(event.target===this) closeCart()">
+        <div class="modal-box">
+            <div class="cart-heading">
+                <h2 id="cartTitle" class="modal-title">Корзина</h2>
+                <button type="button" class="cart-text-btn" aria-label="Закрыть корзину" onclick="closeCart()">✕</button>
+            </div>
+            <p id="cartStatus" class="cart-meta" role="status" hidden></p>
+            <button type="button" id="cartRetryBtn" class="cart-text-btn" onclick="refreshCart()" hidden>Обновить корзину</button>
+            <ul id="cartItems" class="cart-items"></ul>
+            <div class="cart-footer">
+                <span>Итого <strong id="cartDialogTotal">0 ₽</strong></span>
+                <button type="button" id="cartClearBtn" class="cart-text-btn" onclick="if(confirm('Очистить корзину?')) changeCart()" hidden>Очистить корзину</button>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="modal-back-btn" onclick="closeCart()">Продолжить покупки</button>
+                <button type="button" id="cartCheckoutBtn" class="modal-submit-btn" onclick="openCheckoutModal()">Оформить заказ</button>
+            </div>
+        </div>
+    </dialog>
     <!-- Модальное окно оформления заказа -->
     <div id="checkoutModal" class="modal-overlay">
         <div class="modal-box">
@@ -1246,7 +1297,8 @@
         </div>
     </div>
 
-    <script src="./auth-client.js?v=auth-email-otp-1"></script>
+    <script src="./auth-client.js?v=cart-1"></script>
+    <script src="./cart-client.js?v=cart-1"></script>
     <script>
         var tg = null;
         var telegramSdkPromise = null;
@@ -1661,8 +1713,7 @@
         }
 
         function calcItemPrice(product, grams) {
-            var pricePerGram = product.basePrice / product.baseGrams;
-            return Math.round(pricePerGram * grams);
+            return Math.floor((2 * product.basePrice * grams + product.baseGrams) / (2 * product.baseGrams));
         }
 
         function formatWeightLabel(grams) {
@@ -1678,7 +1729,7 @@
 
             for (var i = 0; i < products.length; i++) {
                 var item = products[i];
-                if (currentCategory !== "all" && item.category !== currentCategory) {
+                if (item.available === false || (currentCategory !== "all" && item.category !== currentCategory)) {
                     continue;
                 }
 
@@ -1714,20 +1765,20 @@
                         presetsHtml += '<button type="button" class="preset-chip" onclick="setGramInput(\'' + item.id + '\', ' + pr + ')">' + prLabel + '</button>';
                     }
 
-                    var stepVal = item.minGrams >= 1000 ? 500 : 10;
+                    var stepVal = 1;
 
                     pickerHtml =
                         '<div class="gram-picker">' +
                             '<div class="gram-picker-label">Вес в граммах (мин. ' + formatWeightLabel(item.minGrams) + '):</div>' +
                             '<div class="preset-row">' + presetsHtml + '</div>' +
                             '<div class="gram-input-row">' +
-                                '<input type="number" id="input_' + item.id + '" class="gram-input" value="' + defaultGrams + '" min="' + item.minGrams + '" step="' + stepVal + '" oninput="liveRecalc(\'' + item.id + '\')">' +
+                                '<input type="number" id="input_' + item.id + '" class="gram-input" value="' + defaultGrams + '" min="' + item.minGrams + '" max="' + CART_MAX_GRAMS + '" step="' + stepVal + '" oninput="liveRecalc(\'' + item.id + '\')">' +
                                 '<span class="gram-unit">г</span>' +
                             '</div>' +
                             '<div id="preview_' + item.id + '" class="gram-calc-preview">Сумма: ' + previewPrice.toLocaleString("ru-RU") + ' ₽</div>' +
                             '<div class="gram-actions">' +
                                 (savedGrams > 0 ? '<button type="button" class="gram-remove-btn" onclick="removeItem(\'' + item.id + '\')">✕</button>' : '') +
-                                '<button type="button" class="gram-done-btn" onclick="confirmGrams(\'' + item.id + '\')">✓ Готово</button>' +
+                                '<button type="button" class="gram-done-btn" onclick="confirmGrams(\'' + item.id + '\')">' + (savedGrams ? "Сохранить вес" : "В корзину") + '</button>' +
                             '</div>' +
                         '</div>';
                 }
@@ -1782,9 +1833,9 @@
             var prev = document.getElementById("preview_" + productId);
             if (!item || !inp || !prev) return;
 
-            var g = parseInt(inp.value, 10);
-            if (isNaN(g) || g < item.minGrams) {
-                prev.textContent = "⚠️ Минимальный заказ от " + formatWeightLabel(item.minGrams);
+            var g = inp.valueAsNumber;
+            if (!Number.isInteger(g) || g < item.minGrams || g > CART_MAX_GRAMS) {
+                prev.textContent = "Укажите целый вес от " + formatWeightLabel(item.minGrams) + " до " + formatWeightLabel(CART_MAX_GRAMS);
                 prev.classList.add("error-text");
                 inp.classList.add("input-error");
                 return;
@@ -1796,16 +1847,16 @@
             prev.textContent = "Сумма за " + formatWeightLabel(g) + ": " + calculated.toLocaleString("ru-RU") + " ₽";
         }
 
-        function confirmGrams(productId) {
+        async function confirmGrams(productId) {
             var item = getProductById(productId);
             var inp = document.getElementById("input_" + productId);
             var prev = document.getElementById("preview_" + productId);
             if (!item || !inp) return;
 
-            var g = parseInt(inp.value, 10);
-            if (isNaN(g) || g < item.minGrams) {
+            var g = inp.valueAsNumber;
+            if (!Number.isInteger(g) || g < item.minGrams || g > CART_MAX_GRAMS) {
                 if (prev) {
-                    prev.textContent = "⚠️ Минимальный заказ от " + formatWeightLabel(item.minGrams);
+                    prev.textContent = "Укажите целый вес от " + formatWeightLabel(item.minGrams) + " до " + formatWeightLabel(CART_MAX_GRAMS);
                     prev.classList.add("error-text");
                 }
                 inp.classList.add("input-error");
@@ -1813,15 +1864,17 @@
                 return;
             }
 
-            cartGrams[productId] = g;
-            openPicker[productId] = false;
-            renderCatalog();
+            if (await changeCart(productId, g)) {
+                openPicker[productId] = false;
+                renderCatalog();
+            }
         }
 
-        function removeItem(productId) {
-            delete cartGrams[productId];
-            openPicker[productId] = false;
-            renderCatalog();
+        async function removeItem(productId) {
+            if (await changeCart(productId, 0)) {
+                openPicker[productId] = false;
+                renderCatalog();
+            }
         }
 
         function filterCategory(cat, btnElement) {
@@ -1848,30 +1901,19 @@
         }
 
         function getCartTotals() {
-            var totalPositions = 0;
-            var totalGramsAll = 0;
-            var rawSum = 0;
-
-            for (var i = 0; i < products.length; i++) {
-                var p = products[i];
-                var g = cartGrams[p.id] || 0;
-                if (g > 0) {
-                    totalPositions += 1;
-                    totalGramsAll += g;
-                    rawSum += calcItemPrice(p, g);
-                }
-            }
-            var discountedGoodsSum = promoApplied ? Math.round(rawSum * 0.9) : rawSum;
+            var lines = cartLines();
+            var rawSum = lines.reduce((sum, line) => sum + (line.subtotal || 0), 0);
             return {
-                positions: totalPositions,
-                grams: totalGramsAll,
-                goodsSum: discountedGoodsSum
+                positions: lines.length,
+                grams: lines.reduce((sum, line) => sum + line.grams, 0),
+                goodsSum: promoApplied ? (cartSnapshot?.discounted_total ?? Math.floor((9 * rawSum + 5) / 10)) : rawSum
             };
         }
 
         function updateBottomBar() {
             var totals = getCartTotals();
             var bar = document.getElementById("bottomBar");
+            renderCartPanel();
             if (totals.positions === 0) {
                 bar.style.display = "none";
                 return;
@@ -1884,14 +1926,9 @@
                 totals.goodsSum.toLocaleString("ru-RU") + " ₽";
         }
 
-        function openCheckoutModal() {
-            if (!ForestFairAuth.isSignedIn()) { window.ffPendingCheckout = true; openAuthModal(); return; }
-            document.getElementById("checkoutModal").style.display = "flex";
-            updateModalSummary();
-        }
-
         function closeCheckoutModal() {
             document.getElementById("checkoutModal").style.display = "none";
+            openCart(false);
         }
 
         function setDeliveryMethod(method) {
@@ -1931,99 +1968,6 @@
                 "💰 ИТОГО К ОПЛАТЕ: <b>" + finalPay.toLocaleString("ru-RU") + " ₽</b>";
         }
 
-        function submitFinalOrder() {
-            var customerName = document.getElementById("orderName").value.trim() || "Гость приложения";
-            var phone = document.getElementById("orderPhone").value.trim();
-            if (!phone) {
-                alert("Пожалуйста, укажите ваш контактный телефон для связи!");
-                document.getElementById("orderPhone").focus();
-                return;
-            }
-
-            var city = document.getElementById("orderCity").value.trim();
-            var street = document.getElementById("orderStreet").value.trim();
-            var house = document.getElementById("orderHouse").value.trim();
-
-            if (selectedDeliveryMethod === "courier" && !city) {
-                alert("Пожалуйста, укажите город для доставки!");
-                document.getElementById("orderCity").focus();
-                return;
-            }
-
-            var itemsList = [];
-            for (var i = 0; i < products.length; i++) {
-                var p = products[i];
-                var g = cartGrams[p.id] || 0;
-                if (g > 0) {
-                    var sub = calcItemPrice(p, g);
-                    itemsList.push({
-                        title: p.title,
-                        grams: g,
-                        subtotal: sub
-                    });
-                }
-            }
-
-            var totals = getCartTotals();
-            var deliveryCost = (selectedDeliveryMethod === "courier" && totals.goodsSum < 5000) ? 500 : 0;
-            var finalPay = totals.goodsSum + deliveryCost;
-
-            var addressStr = selectedDeliveryMethod === "pickup"
-                ? "Самовывоз (г. Томск)"
-                : (city + (street ? ", ул. " + street : "") + (house ? ", д. " + house : ""));
-
-            var orderObj = {
-                customer_name: customerName,
-                source: isStandalone ? "Установленное PWA-приложение" : "Веб-витрина (Браузер / Соцсети)",
-                items: itemsList,
-                promo: promoApplied ? "FOREST10 (-10%)" : "Нет",
-                goods_total: totals.goodsSum,
-                delivery_method: selectedDeliveryMethod === "pickup" ? "Самовывоз" : "Курьер / Доставка",
-                delivery_cost: deliveryCost,
-                address: addressStr,
-                phone: phone,
-                payment_method: selectedPaymentMethod,
-                comment: document.getElementById("orderComment").value.trim() || "Нет",
-                total: finalPay
-            };
-
-            var payload = JSON.stringify(orderObj);
-            var submitBtn = document.getElementById("submitOrderBtn");
-            submitBtn.disabled = true;
-            submitBtn.textContent = "⏳ Отправка заказа...";
-
-            ForestFairAuth.request("/api/order", {
-                method: "POST",
-                body: payload
-            })
-            .then(function(data) {
-                submitBtn.disabled = false;
-                submitBtn.textContent = "✓ Подтвердить заказ";
-
-                if (data && data.ok) {
-                    var ordId = (data.order && data.order.order_id) ? data.order.order_id : "";
-                    closeCheckoutModal();
-                    cartGrams = {};
-                    openPicker = {};
-                    renderCatalog();
-
-                    var summaryHtml =
-                        "Спасибо, <b>" + customerName + "</b>! Ваш <b>Заказ #" + ordId + "</b> на сумму <b>" + finalPay.toLocaleString("ru-RU") + " ₽</b> передан менеджеру Матвею.<br><br>" +
-                        "📞 Мы свяжемся с вами по номеру <b>" + phone + "</b> в ближайшее время.<br>" +
-                        "📦 Отслеживать статус сборки и трек-номер доставки вы можете прямо в приложении по кнопке <b>«Мои заказы и статус»</b>!";
-                    document.getElementById("orderSuccessSummary").innerHTML = summaryHtml;
-                    document.getElementById("orderSuccessModal").style.display = "flex";
-                }
-            })
-            .catch(function(error) {
-                submitBtn.disabled = false;
-                submitBtn.textContent = "✓ Подтвердить заказ";
-                if (!ForestFairAuth.isSignedIn()) setAuthUi(null);
-                alert(error.message || "Не удалось отправить заказ. Попробуйте войти снова или свяжитесь с менеджером.");
-            });
-        }
-
-
         function openAuthModal() {
             var signed = ForestFairAuth.isSignedIn();
             document.getElementById("authModalMessage").textContent = signed
@@ -2040,6 +1984,7 @@
         function setAuthUi(user) {
             document.getElementById("authOpenBtnLabel").textContent = user ? "Мой аккаунт" : "Войти / Мой аккаунт";
             document.getElementById("authStatusLine").textContent = user ? "✓ Вы вошли в Forest Fair" : "";
+            setCartAccount(user);
         }
         var emailResendTimer = null;
 
@@ -2264,7 +2209,8 @@
         }
 
         updateMyOrdersButtonBadge();
-        renderCatalog();
+        renderCartState();
+        window.addEventListener("forestfair:session-ended", () => setAuthUi(null));
         loadTelegramSdk().then(restoreAuthState);
     </script>
 </body>

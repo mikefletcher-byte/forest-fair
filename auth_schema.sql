@@ -1,5 +1,5 @@
 -- Forest Fair unified authentication schema
--- Schema version 3 (unified auth, Telegram OIDC and persistent email OTP throttling).
+-- Schema version 4 (unified auth and persistent shopping carts).
 -- Applied additively; this file does not modify or delete production records.
 -- Timestamps are Unix seconds in UTC.
 
@@ -127,4 +127,18 @@ CREATE TABLE IF NOT EXISTS auth_login_tickets (
 CREATE INDEX IF NOT EXISTS idx_auth_login_tickets_expiry
     ON auth_login_tickets(expires_at, consumed_at);
 
-PRAGMA user_version = 3;
+BEGIN IMMEDIATE;
+
+CREATE TABLE IF NOT EXISTS shopping_carts (
+    user_id INTEGER PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    items TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shopping_cart_merges (
+    draft_id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE
+);
+
+PRAGMA user_version = 4;
+COMMIT;

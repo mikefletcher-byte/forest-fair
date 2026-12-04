@@ -31,12 +31,14 @@
   }
 
   function clearSession() {
+    const hadSession = Boolean(readToken());
     try {
       window.sessionStorage.removeItem(TOKEN_KEY);
       window.sessionStorage.removeItem(SESSION_KEY);
     } catch (_) {
       // Storage may be unavailable in restricted browser contexts.
     }
+    if (hadSession) window.dispatchEvent(new Event("forestfair:session-ended"));
   }
 
   async function request(path, options = {}) {
@@ -55,7 +57,7 @@
         credentials: "omit"
       });
     } catch (_) {
-      throw new Error("Не удалось связаться с сервером авторизации. Возможно, API ещё не обновлён или сервер недоступен. Попробуйте позже.");
+      throw new Error("Не удалось связаться с сервером Forest Fair. Попробуйте ещё раз.");
     }
 
     let payload;
@@ -66,7 +68,7 @@
     }
 
     if (!response.ok || payload.ok !== true) {
-      if (response.status === 401) clearSession();
+      if (response.status === 401 && token && readToken() === token) clearSession();
       const messages = {
         telegram_auth_failed: "Не удалось подтвердить вход через Telegram. Откройте витрину заново из Telegram.",
         telegram_auth_unavailable: "Вход через Telegram временно недоступен.",
@@ -75,10 +77,20 @@
         email_code_rate_limited: "Повторно запросить код можно через указанное время.",
         email_code_invalid_or_expired: "Код неверный или срок его действия истёк.",
         invalid_email: "Проверьте адрес электронной почты.",
-        unauthorized: "Сессия завершена. Войдите снова."
+        unauthorized: "Сессия завершена. Войдите снова.",
+        cart_changed: "Корзина изменилась в другой вкладке или на другом устройстве. Проверьте обновлённый список.",
+        cart_price_changed: "Цены изменились. Проверьте сумму перед подтверждением заказа.",
+        cart_unavailable: "Не удалось загрузить или сохранить корзину. Попробуйте ещё раз.",
+        item_unavailable: "Товар недоступен. Измените вес или удалите позицию из корзины.",
+        cart_empty: "Корзина пуста.",
+        invalid_cart_weight: "Проверьте вес товара.",
+        invalid_order: "Проверьте контактные данные и условия доставки.",
+        order_unavailable: "Не удалось подтвердить заказ. Повторите отправку.",
+        checkout_refresh_required: "Витрина обновилась. Перезагрузите страницу перед оформлением."
       };
       const error = new Error(messages[payload.error] || "Ошибка авторизации. Попробуйте ещё раз.");
       error.code = payload.error || "";
+      error.cart = payload.cart;
       error.retryAfter = Number(payload.retry_after) || 0;
       throw error;
     }
@@ -192,7 +204,7 @@
   async function logout() {
     const token = readToken();
     if (!token) {
-      clearSession();
+      if (readToken() === token) clearSession();
       return true;
     }
     try {
