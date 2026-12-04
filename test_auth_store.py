@@ -45,10 +45,13 @@ class AuthStoreTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
-        self.assertEqual(version, 2)
+        self.assertEqual(version, 3)
         self.assertEqual(user["user_id"], user_id)
         self.assertEqual(user["is_active"], 1)
-        self.assertTrue({"oidc_transactions", "auth_login_tickets"} <= tables)
+        self.assertTrue(
+            {"oidc_transactions", "auth_login_tickets", "email_code_send_events"}
+            <= tables
+        )
 
     def test_initialize_is_idempotent(self):
         self.store.initialize()
@@ -62,8 +65,13 @@ class AuthStoreTests(unittest.TestCase):
             }
         finally:
             conn.close()
-        self.assertEqual(version, 2)
-        self.assertTrue({"users", "auth_links", "sessions", "email_codes", "oidc_transactions", "auth_login_tickets"} <= tables)
+        self.assertEqual(version, 3)
+        self.assertTrue(
+            {
+                "users", "auth_links", "sessions", "email_codes",
+                "email_code_send_events", "oidc_transactions", "auth_login_tickets",
+            } <= tables
+        )
 
     def test_first_login_creates_account_and_repeat_reuses_it(self):
         first_id, created_first = self.store.get_or_create_user_for_identity(

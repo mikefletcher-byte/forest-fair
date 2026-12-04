@@ -14,6 +14,10 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Callable, TypeVar
+
+
+_Result = TypeVar("_Result")
 
 
 class EmailCodeError(Exception):
@@ -21,11 +25,17 @@ class EmailCodeError(Exception):
 
 
 class EmailCodeRateLimited(EmailCodeError):
-    """A new code was requested before the resend cooldown elapsed."""
+    """The per-address or service-wide email-code send limit was reached."""
+
+    def __init__(self, message: str, retry_after: int):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after))
 
 
 class EmailCodeService:
     PURPOSES = {"login", "link", "replace"}
+    GLOBAL_SEND_LIMIT = 10
+    GLOBAL_SEND_WINDOW_SECONDS = 600
 
     def __init__(
         self,
@@ -112,8 +122,42 @@ class EmailCodeService:
                 (email, purpose),
             ).fetchone()
             if recent and now - int(recent["created_at"]) < self.resend_cooldown_seconds:
+                retry_after = self.resend_cooldown_seconds - (
+                    now - int(recent["created_at"])
+                )
                 conn.rollback()
-                raise EmailCodeRateLimited("please wait before requesting another code")
+                raise EmailCodeRateLimited(
+                    "please wait before requesting another code", retry_after
+                )
+
+            window_start = now - self.GLOBAL_SEND_WINDOW_SECONDS
+            conn.execute(
+                "DELETE FROM email_code_send_events WHERE created_at <= ?",
+                (window_start,),
+            )
+            recent_sends = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM email_code_send_events WHERE created_at > ?",
+                    (window_start,),
+                ).fetchone()[0]
+            )
+            if recent_sends >= self.GLOBAL_SEND_LIMIT:
+                oldest = int(
+                    conn.execute(
+                        """
+                        SELECT MIN(created_at) FROM email_code_send_events
+                        WHERE created_at > ?
+                        """,
+                        (window_start,),
+                    ).fetchone()[0]
+                )
+                retry_after = max(
+                    1, oldest + self.GLOBAL_SEND_WINDOW_SECONDS - now
+                )
+                conn.rollback()
+                raise EmailCodeRateLimited(
+                    "email code send limit reached", retry_after
+                )
 
             # Invalidate all older unconsumed codes for this email and purpose.
             conn.execute(
@@ -122,6 +166,10 @@ class EmailCodeService:
                 WHERE email = ? AND purpose = ? AND consumed_at IS NULL
                 """,
                 (now, email, purpose),
+            )
+            conn.execute(
+                "INSERT INTO email_code_send_events (created_at) VALUES (?)",
+                (now,),
             )
             conn.execute(
                 """
@@ -184,12 +232,33 @@ class EmailCodeService:
         user_id: int | None = None,
     ) -> bool:
         """Consume a valid code once. Invalid attempts count toward lockout."""
+        valid, _ = self.verify_code_with_transaction(
+            email,
+            code,
+            lambda _conn: None,
+            purpose=purpose,
+            user_id=user_id,
+        )
+        return valid
+
+    def verify_code_with_transaction(
+        self,
+        email: str,
+        code: str,
+        on_valid: Callable[[sqlite3.Connection], _Result],
+        purpose: str = "login",
+        user_id: int | None = None,
+    ) -> tuple[bool, _Result | None]:
+        """Run on_valid and consume the OTP in one SQLite transaction.
+
+        Invalid attempts are committed as usual. If on_valid raises, account,
+        session and OTP changes all roll back, leaving the valid code usable.
+        """
         email = self.normalize_email(email)
         purpose = str(purpose).strip().lower()
         if purpose not in self.PURPOSES:
             raise ValueError("unsupported email-code purpose")
         if not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdigit():
-            # Treat malformed input as a failed attempt against the active code.
             candidate_hash = self._code_hash(email, purpose, "invalid-input")
         else:
             candidate_hash = self._code_hash(email, purpose, code)
@@ -197,60 +266,72 @@ class EmailCodeService:
         now = int(self._clock())
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute(
-                """
-                SELECT id, code_hash, user_id, expires_at, attempts
-                FROM email_codes
-                WHERE email = ? AND purpose = ? AND consumed_at IS NULL
-                ORDER BY created_at DESC, id DESC LIMIT 1
-                """,
-                (email, purpose),
-            ).fetchone()
+            try:
+                row = conn.execute(
+                    """
+                    SELECT id, code_hash, user_id, expires_at, attempts
+                    FROM email_codes
+                    WHERE email = ? AND purpose = ? AND consumed_at IS NULL
+                    ORDER BY created_at DESC, id DESC LIMIT 1
+                    """,
+                    (email, purpose),
+                ).fetchone()
 
-            if not row or int(row["expires_at"]) <= now:
-                if row:
+                if not row or int(row["expires_at"]) <= now:
+                    if row:
+                        conn.execute(
+                            "UPDATE email_codes SET consumed_at = ? WHERE id = ?",
+                            (now, row["id"]),
+                        )
+                    conn.commit()
+                    return False, None
+
+                if int(row["attempts"]) >= self.max_attempts:
                     conn.execute(
                         "UPDATE email_codes SET consumed_at = ? WHERE id = ?",
                         (now, row["id"]),
                     )
-                conn.commit()
-                return False
+                    conn.commit()
+                    return False, None
 
-            if int(row["attempts"]) >= self.max_attempts:
-                conn.execute(
-                    "UPDATE email_codes SET consumed_at = ? WHERE id = ?",
+                valid = hmac.compare_digest(
+                    candidate_hash, str(row["code_hash"])
+                )
+                if user_id is not None and row["user_id"] != user_id:
+                    valid = False
+                if purpose in {"link", "replace"} and user_id is None:
+                    valid = False
+
+                if not valid:
+                    new_attempts = int(row["attempts"]) + 1
+                    conn.execute(
+                        """
+                        UPDATE email_codes
+                        SET attempts = ?, consumed_at = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            new_attempts,
+                            now if new_attempts >= self.max_attempts else None,
+                            row["id"],
+                        ),
+                    )
+                    conn.commit()
+                    return False, None
+
+                result = on_valid(conn)
+                cursor = conn.execute(
+                    """
+                    UPDATE email_codes SET consumed_at = ?
+                    WHERE id = ? AND consumed_at IS NULL
+                    """,
                     (now, row["id"]),
                 )
+                if cursor.rowcount != 1:
+                    conn.rollback()
+                    return False, None
                 conn.commit()
-                return False
-
-            expected_hash = str(row["code_hash"])
-            valid = hmac.compare_digest(candidate_hash, expected_hash)
-            if user_id is not None and row["user_id"] != user_id:
-                valid = False
-            if purpose in {"link", "replace"} and user_id is None:
-                valid = False
-
-            if valid:
-                conn.execute(
-                    "UPDATE email_codes SET consumed_at = ? WHERE id = ?",
-                    (now, row["id"]),
-                )
-                conn.commit()
-                return True
-
-            new_attempts = int(row["attempts"]) + 1
-            conn.execute(
-                """
-                UPDATE email_codes
-                SET attempts = ?, consumed_at = ?
-                WHERE id = ?
-                """,
-                (
-                    new_attempts,
-                    now if new_attempts >= self.max_attempts else None,
-                    row["id"],
-                ),
-            )
-            conn.commit()
-            return False
+                return True, result
+            except Exception:
+                conn.rollback()
+                raise

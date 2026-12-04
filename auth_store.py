@@ -192,6 +192,89 @@ class AuthStore:
             )
             conn.commit()
 
+    def create_email_login_session_in_transaction(
+        self,
+        conn: sqlite3.Connection,
+        email: str,
+        *,
+        device_label: str | None = None,
+        now: int | None = None,
+        lifetime_seconds: int = 30 * 24 * 60 * 60,
+    ) -> tuple[int, bool, int, str, int]:
+        """Create/reuse an email identity and session inside the caller's transaction."""
+        provider, provider_id = self.normalize_identity("email", email)
+        timestamp = int(time.time()) if now is None else int(now)
+        if lifetime_seconds < 60:
+            raise ValueError("session lifetime must be at least 60 seconds")
+
+        existing = conn.execute(
+            """
+            SELECT u.user_id, u.is_active
+            FROM auth_links AS a
+            JOIN users AS u ON u.user_id = a.user_id
+            WHERE a.provider = ? AND a.provider_id = ?
+            """,
+            (provider, provider_id),
+        ).fetchone()
+        if existing:
+            if not existing["is_active"]:
+                raise InactiveUser("Forest Fair account is unavailable")
+            user_id = int(existing["user_id"])
+            created = False
+        else:
+            cursor = conn.execute(
+                """
+                INSERT INTO users (created_at, updated_at, is_active)
+                VALUES (?, ?, 1)
+                """,
+                (timestamp, timestamp),
+            )
+            user_id = int(cursor.lastrowid)
+            created = True
+            conn.execute(
+                """
+                INSERT INTO auth_links
+                    (user_id, provider, provider_id, created_at, verified_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (user_id, provider, provider_id, timestamp, timestamp),
+            )
+            conn.execute(
+                """
+                INSERT INTO auth_events (user_id, event_type, provider, created_at)
+                VALUES (?, 'account_created', ?, ?)
+                """,
+                (user_id, provider, timestamp),
+            )
+
+        token = secrets.token_urlsafe(32)
+        expires_at = timestamp + int(lifetime_seconds)
+        label = str(device_label)[:200] or None if device_label else None
+        cursor = conn.execute(
+            """
+            INSERT INTO sessions
+                (user_id, token_hash, created_at, expires_at, last_used_at, device_label)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                self._token_hash(token),
+                timestamp,
+                expires_at,
+                timestamp,
+                label,
+            ),
+        )
+        session_id = int(cursor.lastrowid)
+        conn.execute(
+            """
+            INSERT INTO auth_events (user_id, event_type, created_at)
+            VALUES (?, 'session_created', ?)
+            """,
+            (user_id, timestamp),
+        )
+        return user_id, created, session_id, token, expires_at
+
     def create_session(
         self, user_id: int, lifetime_seconds: int = 30 * 24 * 60 * 60,
         device_label: str | None = None,

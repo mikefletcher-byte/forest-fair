@@ -41,14 +41,13 @@ async def handle_email_code_request(request: web.Request) -> web.Response:
     email = payload["email"]
     try:
         code = service.create_code(email, purpose="login")
-    except EmailCodeRateLimited:
-        seconds = service.resend_seconds_remaining(email, purpose="login")
+    except EmailCodeRateLimited as exc:
         return _response(
             request,
             {
                 "ok": False,
                 "error": "email_code_rate_limited",
-                "retry_after": seconds,
+                "retry_after": exc.retry_after,
             },
             429,
         )
@@ -99,7 +98,28 @@ async def handle_email_code_verify(request: web.Request) -> web.Response:
     except ValueError:
         return _response(request, {"ok": False, "error": "invalid_email"}, 400)
 
-    if not service.verify_code(email, payload["code"], purpose="login"):
+    auth_store: AuthStore = request.app["auth_store"]
+    user_agent = request.headers.get("User-Agent", "")[:200] or None
+
+    try:
+        valid, session = service.verify_code_with_transaction(
+            email,
+            payload["code"],
+            lambda conn: auth_store.create_email_login_session_in_transaction(
+                conn, email, device_label=user_agent
+            ),
+            purpose="login",
+        )
+    except InactiveUser:
+        return _response(request, {"ok": False, "error": "account_unavailable"}, 403)
+    except Exception as exc:
+        # The OTP and auth writes roll back together, so the user can retry.
+        logging.warning("Email OTP sign-in failed (%s)", type(exc).__name__)
+        return _response(
+            request, {"ok": False, "error": "email_auth_unavailable"}, 503
+        )
+
+    if not valid:
         return _response(
             request,
             {
@@ -110,20 +130,7 @@ async def handle_email_code_verify(request: web.Request) -> web.Response:
             400,
         )
 
-    auth_store: AuthStore = request.app["auth_store"]
-    try:
-        # Email creates or retrieves only its own identity. It never merges
-        # Telegram or VK accounts automatically.
-        user_id, created = auth_store.get_or_create_user_for_identity(
-            "email", email
-        )
-        user_agent = request.headers.get("User-Agent", "")[:200] or None
-        session_id, token, expires_at = auth_store.create_session(
-            user_id, device_label=user_agent
-        )
-    except InactiveUser:
-        return _response(request, {"ok": False, "error": "account_unavailable"}, 403)
-
+    user_id, created, session_id, token, expires_at = session
     return _response(
         request,
         {

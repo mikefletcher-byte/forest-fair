@@ -3,12 +3,13 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from auth_api import get_bearer_session
-from auth_email import EmailCodeService
+from auth_email import EmailCodeRateLimited, EmailCodeService
 from email_auth_api import register_email_auth_routes
 from auth_store import AuthStore
 
@@ -145,6 +146,59 @@ class EmailAuthApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(body["user"]["user_id"], email_user_id)
         self.assertFalse(body["account_created"])
+
+    async def test_global_send_limit_is_shared_and_persists_across_service_instances(self):
+        for index in range(10):
+            response = await self.request_code(f"user{index}@example.test")
+            self.assertEqual(response.status, 200)
+
+        limited = await self.request_code("eleventh@other.test")
+        self.assertEqual(limited.status, 429)
+        body = await limited.json()
+        self.assertEqual(body["error"], "email_code_rate_limited")
+        self.assertEqual(body["retry_after"], 600)
+        self.assertNotIn("email", body)
+
+        restarted_service = EmailCodeService(
+            self.db_path,
+            pepper="email-api-test-pepper-at-least-32-bytes",
+            clock=self.clock,
+        )
+        with self.assertRaises(EmailCodeRateLimited) as raised:
+            restarted_service.create_code("after-restart@another.test")
+        self.assertEqual(raised.exception.retry_after, 600)
+
+    async def test_valid_code_survives_partial_account_creation_failure(self):
+        await self.request_code("atomic@example.test")
+        email, code = self.delivered[-1]
+
+        def fail_after_partial_account_write(conn, _email, **_kwargs):
+            conn.execute(
+                "INSERT INTO users (created_at, updated_at, is_active) VALUES (?, ?, 1)",
+                (self.clock(), self.clock()),
+            )
+            raise RuntimeError("simulated session creation failure")
+
+        with patch.object(
+            self.store,
+            "create_email_login_session_in_transaction",
+            side_effect=fail_after_partial_account_write,
+        ):
+            failed = await self.verify_code(email, code)
+
+        self.assertEqual(failed.status, 503)
+        self.assertEqual((await failed.json())["error"], "email_auth_unavailable")
+        with self.store._connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 0)
+
+        succeeded = await self.verify_code(email, code)
+        self.assertEqual(succeeded.status, 200)
+        session_data = await succeeded.json()
+        self.assertTrue(session_data["ok"])
+        self.assertIsNotNone(
+            get_bearer_session(self.store, "Bearer " + session_data["token"])
+        )
 
     async def test_resend_cooldown_is_reported(self):
         await self.request_code("resend@example.com")
