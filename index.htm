@@ -1131,7 +1131,7 @@
         <button class="checkout-btn" onclick="openCheckoutModal()">📦 Оформить заказ</button>
     </div>
 
-    <div id="authModal" class="modal-overlay" onclick="if(event.target===this) closeAuthModal()"><div class="modal-box"><div class="modal-title">👤 Аккаунт Forest Fair</div><div class="modal-subtitle">Войдите, чтобы оформлять заказы и видеть историю</div><div id="authModalMessage" class="delivery-summary-box" aria-live="polite">Выберите способ входа.</div><button type="button" id="telegramLoginBtn" class="auth-provider-btn" onclick="loginWithTelegram()">✈️ Продолжить через Telegram</button><button type="button" id="vkLoginBtn" class="auth-provider-btn" onclick="loginWithVK()">🔵 Войти через VK ID</button><div class="modal-actions"><button type="button" class="modal-back-btn" style="width:100%;" onclick="closeAuthModal()">Закрыть</button><button type="button" id="authLogoutBtn" class="modal-back-btn" style="display:none;flex:1;" onclick="logoutForestFair()">Выйти</button></div></div></div>
+    <div id="authModal" class="modal-overlay" onclick="if(event.target===this) closeAuthModal()"><div class="modal-box"><div class="modal-title">👤 Аккаунт Forest Fair</div><div class="modal-subtitle">Войдите, чтобы оформлять заказы и видеть историю</div><div id="authModalMessage" class="delivery-summary-box" aria-live="polite">Выберите способ входа.</div><button type="button" id="telegramLoginBtn" class="auth-provider-btn" onclick="loginWithTelegram()">✈️ Продолжить через Telegram</button><button type="button" id="emailLoginToggle" class="auth-provider-btn" onclick="toggleEmailLogin()">✉️ Войти по электронной почте</button><div id="emailLoginForm" style="display:none;margin:4px 0 10px;"><label class="form-label" for="emailLoginAddress">Электронная почта</label><input id="emailLoginAddress" class="form-input" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="name@example.com" required style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailRequestBtn" class="auth-provider-btn" onclick="requestEmailCode()">Отправить код</button><div id="emailOtpSection" style="display:none;margin-top:8px;"><label class="form-label" for="emailLoginCode">Шестизначный код из письма</label><input id="emailLoginCode" class="form-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailConfirmBtn" class="auth-provider-btn" onclick="confirmEmailLogin()">Подтвердить и войти</button><button type="button" id="emailResendBtn" class="auth-provider-btn" onclick="resendEmailCode()" disabled>Отправить повторно</button><div id="emailResendCountdown" style="font-size:12px;color:#c5d0c7;text-align:center;min-height:16px;"></div></div></div><button type="button" id="vkLoginBtn" class="auth-provider-btn" onclick="loginWithVK()">🔵 Войти через VK ID</button><div class="modal-actions"><button type="button" class="modal-back-btn" style="width:100%;" onclick="closeAuthModal()">Закрыть</button><button type="button" id="authLogoutBtn" class="modal-back-btn" style="display:none;flex:1;" onclick="logoutForestFair()">Выйти</button></div></div></div>
     <!-- Модальное окно оформления заказа -->
     <div id="checkoutModal" class="modal-overlay">
         <div class="modal-box">
@@ -1246,7 +1246,7 @@
         </div>
     </div>
 
-    <script src="./auth-client.js?v=auth-oidc-20261121-1"></script>
+    <script src="./auth-client.js?v=auth-email-otp-1"></script>
     <script>
         var tg = null;
         var telegramSdkPromise = null;
@@ -2028,9 +2028,11 @@
             var signed = ForestFairAuth.isSignedIn();
             document.getElementById("authModalMessage").textContent = signed
                 ? "Вы вошли в аккаунт Forest Fair. Сессия активна в этой вкладке."
-                : (window.ffAuthError || "Если витрина открыта через кнопку «🛒 Открыть Магазин» в Telegram, вход выполняется автоматически. В обычном браузере выберите вход через Telegram или VK ID.");
+                : (window.ffAuthError || "Если витрина открыта через кнопку «🛒 Открыть Магазин» в Telegram, вход выполняется автоматически. В обычном браузере выберите Telegram, VK ID или вход по электронной почте.");
             document.getElementById("telegramLoginBtn").style.display = signed ? "none" : "block";
             document.getElementById("vkLoginBtn").style.display = signed ? "none" : "block";
+            document.getElementById("emailLoginToggle").style.display = signed ? "none" : "block";
+            if (signed) document.getElementById("emailLoginForm").style.display = "none";
             document.getElementById("authLogoutBtn").style.display = signed ? "block" : "none";
             document.getElementById("authModal").style.display = "flex";
         }
@@ -2039,6 +2041,103 @@
             document.getElementById("authOpenBtnLabel").textContent = user ? "Мой аккаунт" : "Войти / Мой аккаунт";
             document.getElementById("authStatusLine").textContent = user ? "✓ Вы вошли в Forest Fair" : "";
         }
+        var emailResendTimer = null;
+
+        function toggleEmailLogin() {
+            var form = document.getElementById("emailLoginForm");
+            var opening = form.style.display === "none";
+            form.style.display = opening ? "block" : "none";
+            if (opening) document.getElementById("emailLoginAddress").focus();
+        }
+
+        function startEmailResendCountdown(seconds) {
+            if (emailResendTimer) clearInterval(emailResendTimer);
+            var expiresAt = Date.now() + Math.max(0, Number(seconds) || 0) * 1000;
+            var button = document.getElementById("emailResendBtn");
+            var label = document.getElementById("emailResendCountdown");
+            function tick() {
+                var remaining = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+                button.disabled = remaining > 0;
+                label.textContent = remaining > 0
+                    ? "Повторная отправка через " + remaining + " сек."
+                    : "Код действует 10 минут.";
+                if (remaining <= 0) {
+                    clearInterval(emailResendTimer);
+                    emailResendTimer = null;
+                }
+            }
+            tick();
+            if (expiresAt > Date.now()) emailResendTimer = setInterval(tick, 1000);
+        }
+
+        async function requestEmailCode(isResend) {
+            var emailInput = document.getElementById("emailLoginAddress");
+            var requestButton = document.getElementById("emailRequestBtn");
+            var resendButton = document.getElementById("emailResendBtn");
+            var message = document.getElementById("authModalMessage");
+            var email = emailInput.value.trim();
+            if (!emailInput.checkValidity()) {
+                emailInput.reportValidity();
+                return;
+            }
+            var button = isResend ? resendButton : requestButton;
+            button.disabled = true;
+            message.textContent = "Отправляем письмо с кодом…";
+            try {
+                var result = await ForestFairAuth.requestEmailCode(email);
+                emailInput.value = email;
+                emailInput.disabled = true;
+                document.getElementById("emailOtpSection").style.display = "block";
+                message.textContent = result.message || "Письмо отправлено. Проверьте входящие.";
+                startEmailResendCountdown(result.retry_after || 60);
+                document.getElementById("emailLoginCode").focus();
+            } catch (error) {
+                message.textContent = error.message || "Не удалось отправить код. Попробуйте ещё раз.";
+                if (error.retryAfter > 0) {
+                    document.getElementById("emailOtpSection").style.display = "block";
+                    startEmailResendCountdown(error.retryAfter);
+                } else {
+                    button.disabled = false;
+                }
+            }
+        }
+
+        function resendEmailCode() {
+            requestEmailCode(true);
+        }
+
+        async function confirmEmailLogin() {
+            var emailInput = document.getElementById("emailLoginAddress");
+            var codeInput = document.getElementById("emailLoginCode");
+            var button = document.getElementById("emailConfirmBtn");
+            var message = document.getElementById("authModalMessage");
+            if (!codeInput.checkValidity()) {
+                codeInput.reportValidity();
+                return;
+            }
+            button.disabled = true;
+            message.textContent = "Проверяем код…";
+            try {
+                var user = await ForestFairAuth.loginEmail(emailInput.value.trim(), codeInput.value.trim());
+                setAuthUi(user);
+                document.getElementById("emailLoginToggle").style.display = "none";
+                document.getElementById("emailLoginForm").style.display = "none";
+                document.getElementById("telegramLoginBtn").style.display = "none";
+                document.getElementById("vkLoginBtn").style.display = "none";
+                document.getElementById("authLogoutBtn").style.display = "block";
+                message.textContent = "Вход выполнен.";
+                if (window.ffPendingCheckout) {
+                    window.ffPendingCheckout = false;
+                    closeAuthModal();
+                    openCheckoutModal();
+                }
+            } catch (error) {
+                message.textContent = error.message || "Код неверный или срок его действия истёк.";
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         async function loginWithTelegram() {
             var b=document.getElementById("telegramLoginBtn"), m=document.getElementById("authModalMessage");
             var tgRoot = window.Telegram;

@@ -1,5 +1,5 @@
 -- Forest Fair unified authentication schema
--- Schema version 2 (base unified auth plus Telegram OIDC tables).
+-- Schema version 3 (unified auth, Telegram OIDC and persistent email OTP throttling).
 -- Applied additively; this file does not modify or delete production records.
 -- Timestamps are Unix seconds in UTC.
 
@@ -62,6 +62,15 @@ CREATE TABLE IF NOT EXISTS email_codes (
 CREATE INDEX IF NOT EXISTS idx_email_codes_lookup
     ON email_codes(email, purpose, consumed_at, expires_at);
 
+-- Persistent send history for the service-wide email OTP rate limit.
+CREATE TABLE IF NOT EXISTS email_code_send_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_email_code_send_events_created_at
+    ON email_code_send_events(created_at);
+
 CREATE TABLE IF NOT EXISTS auth_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER,
@@ -118,4 +127,4 @@ CREATE TABLE IF NOT EXISTS auth_login_tickets (
 CREATE INDEX IF NOT EXISTS idx_auth_login_tickets_expiry
     ON auth_login_tickets(expires_at, consumed_at);
 
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;

@@ -28,6 +28,8 @@ from aiohttp import web
 
 from auth_store import AuthStore, InactiveUser
 from auth_api import get_bearer_session, attach_order_owner, list_orders_for_user
+from auth_email import EmailCodeService
+from email_auth_api import register_email_auth_routes
 from telegram_auth import TelegramInitDataError, verify_telegram_init_data
 from vk_auth import (
     DEFAULT_VK_REDIRECT_URI,
@@ -112,6 +114,7 @@ ADMIN_CHAT_ID_FILE = os.path.join(BASE_DIR, "admin_id.txt")
 REMINDERS_FILE = os.path.join(BASE_DIR, "reminders.json")
 ORDERS_FILE = os.path.join(BASE_DIR, "orders.json")
 AUTH_DB_FILE = os.environ.get("FORESTFAIR_AUTH_DB", os.path.join(BASE_DIR, "auth.sqlite3"))
+EMAIL_OTP_PEPPER = os.environ.get("EMAIL_OTP_PEPPER", "")
 
 FILE_LOCK = asyncio.Lock()
 
@@ -1628,6 +1631,21 @@ async def start_http_api(bot: Bot):
     )
     app["bot"] = bot
     app["auth_store"] = auth_store
+    try:
+        app["email_code_service"] = (
+            EmailCodeService(
+                AUTH_DB_FILE,
+                EMAIL_OTP_PEPPER,
+                code_ttl_seconds=600,
+                resend_cooldown_seconds=60,
+                max_attempts=5,
+            )
+            if EMAIL_OTP_PEPPER
+            else None
+        )
+    except ValueError:
+        logging.error("Email OTP pepper configuration is invalid")
+        app["email_code_service"] = None
     app["vk_id_app_id"] = VK_ID_APP_ID
     app["vk_redirect_uri"] = VK_ID_REDIRECT_URI
     app["vk_http_session"] = vk_http_session
@@ -1654,6 +1672,7 @@ async def start_http_api(bot: Bot):
     app.router.add_get("/api/auth/vk/callback", handle_vk_auth_callback)
     app.router.add_route("OPTIONS", "/api/auth/telegram", handle_options)
     app.router.add_post("/api/auth/telegram", handle_telegram_auth)
+    register_email_auth_routes(app)
     app.router.add_get("/api/auth/telegram/oidc/start", handle_telegram_oidc_start)
     app.router.add_get("/api/auth/telegram/oidc/callback", handle_telegram_oidc_callback)
     app.router.add_route("OPTIONS", "/api/auth/telegram/oidc/exchange", handle_options)
