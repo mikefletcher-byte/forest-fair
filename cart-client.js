@@ -8,6 +8,7 @@ let cartSnapshot = null;
 let cartTask = null;
 let cartMessage = "";
 let orderSubmitting = false;
+let cartDialogOpener = null;
 
 function readGuestCart() {
     try {
@@ -23,8 +24,18 @@ function readGuestCart() {
     return { id: null, items: {} };
 }
 
+function makeCartDraftId() {
+    if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16),
+        hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
 function saveGuestCart(items) {
-    guestDraft = { id: crypto.randomUUID(), items };
+    guestDraft = { id: makeCartDraftId(), items };
     try {
         localStorage.setItem(CART_GUEST_KEY, JSON.stringify(guestDraft));
         cartMessage = "";
@@ -171,7 +182,7 @@ function renderCartPanel() {
     const count = document.getElementById("cartBadge");
     count.textContent = lines.length;
     document.getElementById("cartOpenBtn").setAttribute("aria-label", "Корзина, позиций: " + lines.length);
-    if (!dialog.open) return;
+    if (!dialog.hasAttribute("open")) return;
 
     const list = document.getElementById("cartItems");
     const status = document.getElementById("cartStatus");
@@ -237,14 +248,32 @@ function renderCartPanel() {
 
 function openCart(refresh = true) {
     const dialog = document.getElementById("cartDialog");
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.hasAttribute("open")) {
+        if (typeof dialog.showModal === "function") {
+            dialog.showModal();
+        } else {
+            cartDialogOpener = document.activeElement;
+            dialog.setAttribute("data-fallback", "");
+            dialog.setAttribute("role", "dialog");
+            dialog.setAttribute("aria-modal", "true");
+            dialog.setAttribute("open", "");
+            dialog.querySelector("button").focus();
+        }
+    }
     renderCartPanel();
     if (refresh) refreshCart();
 }
 
 function closeCart() {
     const dialog = document.getElementById("cartDialog");
-    if (dialog.open) dialog.close();
+    if (!dialog.hasAttribute("open")) return;
+    if (typeof dialog.close === "function") {
+        dialog.close();
+    } else {
+        dialog.removeAttribute("open");
+        if (cartDialogOpener) cartDialogOpener.focus();
+        cartDialogOpener = null;
+    }
 }
 
 async function openCheckoutModal() {
@@ -338,8 +367,27 @@ window.addEventListener("storage", event => {
         if (!cartAccount) renderCartState();
     }
 });
+document.addEventListener("keydown", event => {
+    const dialog = document.getElementById("cartDialog");
+    if (!dialog.matches("[data-fallback][open]")) return;
+    if (event.key === "Escape") {
+        event.preventDefault();
+        closeCart();
+    } else if (event.key === "Tab") {
+        const buttons = Array.from(dialog.querySelectorAll("button:not(:disabled), input:not(:disabled)"))
+            .filter(control => control.getClientRects().length);
+        const first = buttons[0];
+        const last = buttons[buttons.length - 1];
+        const active = document.activeElement;
+        if (first && (!dialog.contains(active) || active === (event.shiftKey ? first : last))) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+        }
+    }
+});
+
 window.addEventListener("focus", () => {
-    if (!orderSubmitting && !document.getElementById("cartDialog").open
+    if (!orderSubmitting && !document.getElementById("cartDialog").hasAttribute("open")
             && document.getElementById("checkoutModal").style.display !== "flex"
             && !Object.values(openPicker).some(Boolean)) refreshCart();
 });
