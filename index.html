@@ -994,6 +994,9 @@
 
         .cart-badge { min-width: 22px; border-radius: 999px; padding: 2px 6px; background: var(--accent-gold); color: #14110e; }
         .cart-dialog { inset: 0; margin: auto; width: min(660px, calc(100% - 24px)); max-width: none; max-height: 90dvh; padding: 0; border: 0; background: transparent; color: var(--text-main); }
+        .cart-dialog:not([open]) { display: none; }
+        .cart-dialog[data-fallback][open] { position: fixed; z-index: 9999; box-sizing: border-box; display: flex; width: 100%; height: 100%; max-height: none; align-items: center; justify-content: center; padding: 12px; background: rgba(5, 12, 9, .8); }
+        .cart-dialog[data-fallback] .modal-box { max-width: 660px; max-height: 90vh; overflow-y: auto; }
         .cart-dialog::backdrop { background: rgba(5, 12, 9, .8); }
         .cart-dialog .modal-box { box-sizing: border-box; width: 100%; max-width: none; max-height: 90dvh; }
         .cart-heading, .cart-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -1298,7 +1301,7 @@
     </div>
 
     <script src="./auth-client.js?v=cart-1"></script>
-    <script src="./cart-client.js?v=cart-1"></script>
+    <script src="./cart-client.js?v=cart-2"></script>
     <script>
         var tg = null;
         var telegramSdkPromise = null;
