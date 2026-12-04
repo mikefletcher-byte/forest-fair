@@ -1,0 +1,148 @@
+"""HTTP handlers for Forest Fair email one-time-code sign-in."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+
+from aiohttp import web
+
+from auth_email import EmailCodeRateLimited
+from auth_store import AuthStore, InactiveUser
+from email_smtp import send_email_code
+
+
+def _response(request: web.Request, payload: dict, status: int = 200) -> web.Response:
+    return web.json_response(
+        payload,
+        status=status,
+        headers={
+            **request.app["cors_headers"](request),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+async def handle_email_code_request(request: web.Request) -> web.Response:
+    service = request.app.get("email_code_service")
+    if service is None:
+        return _response(
+            request, {"ok": False, "error": "email_auth_unavailable"}, 503
+        )
+
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        return _response(request, {"ok": False, "error": "invalid_request"}, 400)
+    if not isinstance(payload, dict) or not isinstance(payload.get("email"), str):
+        return _response(request, {"ok": False, "error": "invalid_email"}, 400)
+
+    email = payload["email"]
+    try:
+        code = service.create_code(email, purpose="login")
+    except EmailCodeRateLimited:
+        seconds = service.resend_seconds_remaining(email, purpose="login")
+        return _response(
+            request,
+            {
+                "ok": False,
+                "error": "email_code_rate_limited",
+                "retry_after": seconds,
+            },
+            429,
+        )
+    except ValueError:
+        return _response(request, {"ok": False, "error": "invalid_email"}, 400)
+
+    sender = request.app.get("email_sender", send_email_code)
+    try:
+        await asyncio.to_thread(sender, email, code)
+    except Exception as exc:
+        # Do not log recipient, SMTP response text, username, or password.
+        logging.warning("Email OTP delivery failed (%s)", type(exc).__name__)
+        service.invalidate_code(email, purpose="login")
+        return _response(
+            request, {"ok": False, "error": "email_delivery_unavailable"}, 503
+        )
+
+    return _response(
+        request,
+        {
+            "ok": True,
+            "message": "Письмо отправлено. Проверьте входящие.",
+            "retry_after": service.resend_cooldown_seconds,
+        },
+    )
+
+
+async def handle_email_code_verify(request: web.Request) -> web.Response:
+    service = request.app.get("email_code_service")
+    if service is None:
+        return _response(
+            request, {"ok": False, "error": "email_auth_unavailable"}, 503
+        )
+
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        return _response(request, {"ok": False, "error": "invalid_request"}, 400)
+    if (
+        not isinstance(payload, dict)
+        or not isinstance(payload.get("email"), str)
+        or not isinstance(payload.get("code"), str)
+    ):
+        return _response(request, {"ok": False, "error": "invalid_request"}, 400)
+
+    try:
+        email = service.normalize_email(payload["email"])
+    except ValueError:
+        return _response(request, {"ok": False, "error": "invalid_email"}, 400)
+
+    if not service.verify_code(email, payload["code"], purpose="login"):
+        return _response(
+            request,
+            {
+                "ok": False,
+                "error": "email_code_invalid_or_expired",
+                "message": "Код неверный или срок его действия истёк.",
+            },
+            400,
+        )
+
+    auth_store: AuthStore = request.app["auth_store"]
+    try:
+        # Email creates or retrieves only its own identity. It never merges
+        # Telegram or VK accounts automatically.
+        user_id, created = auth_store.get_or_create_user_for_identity(
+            "email", email
+        )
+        user_agent = request.headers.get("User-Agent", "")[:200] or None
+        session_id, token, expires_at = auth_store.create_session(
+            user_id, device_label=user_agent
+        )
+    except InactiveUser:
+        return _response(request, {"ok": False, "error": "account_unavailable"}, 403)
+
+    return _response(
+        request,
+        {
+            "ok": True,
+            "token": token,
+            "expires_at": expires_at,
+            "user": {"user_id": user_id},
+            "account_created": created,
+            "session_id": session_id,
+        },
+    )
+
+
+def register_email_auth_routes(app: web.Application) -> None:
+    app.router.add_route("OPTIONS", "/api/auth/email/request", _options)
+    app.router.add_post("/api/auth/email/request", handle_email_code_request)
+    app.router.add_route("OPTIONS", "/api/auth/email/verify", _options)
+    app.router.add_post("/api/auth/email/verify", handle_email_code_verify)
+
+
+async def _options(request: web.Request) -> web.Response:
+    return web.Response(status=200, headers=request.app["cors_headers"](request))

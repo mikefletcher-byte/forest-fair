@@ -137,6 +137,45 @@ class EmailCodeService:
             conn.commit()
         return code
 
+    def resend_seconds_remaining(self, email: str, purpose: str = "login") -> int:
+        email = self.normalize_email(email)
+        purpose = str(purpose).strip().lower()
+        if purpose not in self.PURPOSES:
+            raise ValueError("unsupported email-code purpose")
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT created_at FROM email_codes
+                WHERE email = ? AND purpose = ?
+                ORDER BY created_at DESC, id DESC LIMIT 1
+                """,
+                (email, purpose),
+            ).fetchone()
+        if not row:
+            return 0
+        elapsed = int(self._clock()) - int(row["created_at"])
+        return max(0, self.resend_cooldown_seconds - elapsed)
+
+    def invalidate_code(self, email: str, purpose: str = "login") -> None:
+        """Invalidate the newest unconsumed code, for example after mail delivery fails."""
+        email = self.normalize_email(email)
+        purpose = str(purpose).strip().lower()
+        if purpose not in self.PURPOSES:
+            raise ValueError("unsupported email-code purpose")
+        now = int(self._clock())
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE email_codes SET consumed_at = ?
+                WHERE id = (
+                    SELECT id FROM email_codes
+                    WHERE email = ? AND purpose = ? AND consumed_at IS NULL
+                    ORDER BY created_at DESC, id DESC LIMIT 1
+                )
+                """,
+                (now, email, purpose),
+            )
+
     def verify_code(
         self,
         email: str,

@@ -12,6 +12,8 @@ FILES=(
   auth_api.py
   auth_store.py
   auth_email.py
+  email_auth_api.py
+  email_smtp.py
   telegram_auth.py
   telegram_oidc.py
   auth_schema.sql

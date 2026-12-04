@@ -70,9 +70,17 @@
       const messages = {
         telegram_auth_failed: "Не удалось подтвердить вход через Telegram. Откройте витрину заново из Telegram.",
         telegram_auth_unavailable: "Вход через Telegram временно недоступен.",
+        email_auth_unavailable: "Вход по электронной почте временно недоступен.",
+        email_delivery_unavailable: "Не удалось отправить письмо. Попробуйте ещё раз позже.",
+        email_code_rate_limited: "Повторно запросить код можно через указанное время.",
+        email_code_invalid_or_expired: "Код неверный или срок его действия истёк.",
+        invalid_email: "Проверьте адрес электронной почты.",
         unauthorized: "Сессия завершена. Войдите снова."
       };
-      throw new Error(messages[payload.error] || "Ошибка авторизации. Попробуйте ещё раз.");
+      const error = new Error(messages[payload.error] || "Ошибка авторизации. Попробуйте ещё раз.");
+      error.code = payload.error || "";
+      error.retryAfter = Number(payload.retry_after) || 0;
+      throw error;
     }
     return payload;
   }
@@ -154,6 +162,22 @@
     return data.user;
   }
 
+  async function requestEmailCode(email) {
+    return request("/api/auth/email/request", {
+      method: "POST",
+      body: JSON.stringify({ email })
+    });
+  }
+
+  async function loginEmail(email, code) {
+    const data = await request("/api/auth/email/verify", {
+      method: "POST",
+      body: JSON.stringify({ email, code })
+    });
+    saveSession(data);
+    return data.user;
+  }
+
   async function me() {
     if (!readToken()) return null;
     try {
@@ -181,6 +205,8 @@
 
   window.ForestFairAuth = Object.freeze({
     loginTelegram,
+    requestEmailCode,
+    loginEmail,
     startTelegramOIDC,
     startVK,
     completeTelegramOIDCRedirect,
