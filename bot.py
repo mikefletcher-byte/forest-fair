@@ -14,6 +14,7 @@ from html import escape
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ChatAction, ChatType, ParseMode
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     CallbackQuery,
@@ -31,8 +32,10 @@ from aiohttp import web
 from auth_store import AuthStore, InactiveUser
 from auth_api import get_bearer_session, list_orders_for_user
 from cart import CartError, find_checkout, json_object, load_catalog, open_cart, response, session_user
+from consultant_format import STOREFRONT_URL, format_reply
 from auth_email import EmailCodeService
 from email_auth_api import register_email_auth_routes
+from ok_bot import OKConfig, run_ok_bot
 from telegram_auth import TelegramInitDataError, verify_telegram_init_data
 from vk_auth import (
     DEFAULT_VK_REDIRECT_URI,
@@ -94,7 +97,7 @@ CANDIDATE_PICS_DIRS = [
 
 BLOG_INDEX_FILE = os.path.join(BASE_DIR, "blog_pic_index.txt")
 
-WEBAPP_URL = "https://forest-fair.ru/"
+WEBAPP_URL = STOREFRONT_URL
 TG_SHOP_LINK = "https://t.me/ForestFairTomsk_bot?start=shop"
 MANAGER_USERNAME = "MBarukh"
 GROUP_USERNAME = "@ForestFair70"
@@ -403,7 +406,7 @@ def extract_gemini_text(data: dict) -> str | None:
     return result or None
 
 
-async def call_gemini_rest(contents_list, use_system=True):
+async def call_gemini_rest(contents_list, use_system=True, *, system_prompt=None):
     if not GEMINI_API_KEY:
         logging.warning("Gemini: API-ключ не настроен.")
         return None
@@ -414,7 +417,7 @@ async def call_gemini_rest(contents_list, use_system=True):
         "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2048},
     }
     if use_system:
-        payload["systemInstruction"] = {"parts": [{"text": SYSTEM_PROMPT}]}
+        payload["systemInstruction"] = {"parts": [{"text": SYSTEM_PROMPT if system_prompt is None else system_prompt}]}
 
     timeout = aiohttp.ClientTimeout(total=35, connect=10)
     async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -446,6 +449,16 @@ async def call_gemini_rest(contents_list, use_system=True):
             await asyncio.sleep(0.4)
     logging.error("Gemini: все проверенные модели недоступны или вернули неполный ответ.")
     return None
+
+
+async def consult(histories, key, query, *, system_prompt=None, accept=None):
+    # Keep whole turns and only save replies that passed the channel's validation.
+    history = histories.get(key, [])[-10:] + [{"role": "user", "parts": [{"text": query}]}]
+    reply = await call_gemini_rest(history, system_prompt=system_prompt)
+    if not reply or (accept is not None and not accept(reply)):
+        return None
+    histories[key] = history + [{"role": "model", "parts": [{"text": reply}]}]
+    return reply
 
 
 # =====================================================================
@@ -1393,17 +1406,8 @@ async def consultant_handler(message: Message, bot: Bot):
 
     await bot.send_chat_action(chat_id=message.chat.id, action=ChatAction.TYPING)
 
-    history = CHAT_HISTORIES.get(user_id, [])
-    history.append({"role": "user", "parts": [{"text": user_query}]})
-    if len(history) > 12:
-        history = history[-12:]
-
-    clean_reply = await call_gemini_rest(history, use_system=True)
-
-    if clean_reply:
-        history.append({"role": "model", "parts": [{"text": clean_reply}]})
-        CHAT_HISTORIES[user_id] = history
-        await message.answer(text=clean_reply, parse_mode=None, reply_markup=main_kb)
+    reply = await consult(CHAT_HISTORIES, user_id, user_query)
+    if reply and await send_telegram_consultant_reply(message, reply):
         return
 
     logging.error("Ошибка при обращении к Gemini API.")
@@ -1413,6 +1417,23 @@ async def consultant_handler(message: Message, bot: Bot):
         "или написать напрямую менеджеру Матвею: @MBarukh (тел. +7(996)-636-45-66).",
         reply_markup=main_kb,
     )
+
+
+async def send_telegram_consultant_reply(message, reply):
+    telegram_html, plain_text = format_reply(reply)
+    if not plain_text:
+        return False
+    # The plain version includes every link target and conservatively bounds the
+    # visible length. Long replies use plain-text chunks with automatic URL links.
+    if len(plain_text.encode("utf-16-le")) // 2 <= 4000:
+        try:
+            await message.answer(text=telegram_html, parse_mode=ParseMode.HTML, reply_markup=main_kb)
+            return True
+        except TelegramBadRequest:
+            logging.warning("Telegram отклонил формат ответа консультанта; отправляю обычный текст.")
+    for chunk in split_telegram_text(plain_text, max_length=2000):
+        await message.answer(text=chunk, parse_mode=None, reply_markup=main_kb)
+    return True
 
 
 # =====================================================================
@@ -1728,8 +1749,13 @@ async def start_http_api(bot: Bot):
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 8080)
-    await site.start()
+    try:
+        await site.start()
+    except BaseException:
+        await runner.cleanup()
+        raise
     logging.info("HTTP API запущен на 127.0.0.1:8080")
+    return runner
 
 
 async def customer_reminders_scheduler(bot: Bot):
@@ -1910,28 +1936,19 @@ async def vk_long_poll_listener(bot: Bot):
                             peer_id = msg_obj.get("peer_id")
                             user_text = msg_obj.get("text", "").strip()
 
-                            if not user_text or from_id < 0:
+                            if not user_text or not isinstance(from_id, int) or from_id <= 0 or msg_obj.get("out"):
                                 continue
 
                             logging.info("Входящее сообщение ВК от %s: %s", from_id, user_text)
 
-                            history = VK_CHAT_HISTORIES.get(from_id, [])
-                            history.append({"role": "user", "parts": [{"text": user_text}]})
-                            if len(history) > 12:
-                                history = history[-12:]
-
-                            clean_reply = await call_gemini_rest(history, use_system=True)
-                            if not clean_reply:
-                                clean_reply = (
+                            reply = await consult(VK_CHAT_HISTORIES, (peer_id, from_id), user_text)
+                            vk_text = format_reply(reply)[1] if reply else ""
+                            if not vk_text:
+                                vk_text = (
                                     "Здравствуйте! Рад помочь вам. Подробный каталог с расчетом веса доступен в нашей витрине: "
-                                    "forest-fair.ru/\n"
+                                    f"{WEBAPP_URL}\n"
                                     "Или напишите менеджеру Матвею: +7(996)-636-45-66 (Telegram: @MBarukh)"
                                 )
-                            else:
-                                history.append({"role": "model", "parts": [{"text": clean_reply}]})
-                                VK_CHAT_HISTORIES[from_id] = history
-
-                            vk_text = clean_html_for_vk(clean_reply)
                             send_params = {
                                 "peer_id": str(peer_id),
                                 "random_id": str(random.randint(1, 2147483647)),
@@ -1947,10 +1964,10 @@ async def vk_long_poll_listener(bot: Bot):
                                 + str(from_id)
                                 + "</a>\n"
                                 "❓ <b>Вопрос:</b> "
-                                + user_text
+                                + escape(user_text[:1000])
                                 + "\n\n"
                                 "🤖 <b>Ответ консультанта:</b>\n"
-                                + clean_reply[:350]
+                                + escape(vk_text[:350])
                                 + "..."
                             )
                             await send_manager_alerts(bot, vk_alert_text)
@@ -1965,20 +1982,44 @@ async def main():
         token=TELEGRAM_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    tasks = []
+    runner = None
     try:
         await update_models_pool()
-        await start_http_api(bot)
+        runner = await start_http_api(bot)
         await bot.delete_webhook(drop_pending_updates=True)
         me = await bot.get_me()
         logging.info("Telegram-бот @%s успешно запущен!", me.username)
 
-        asyncio.create_task(customer_reminders_scheduler(bot))
-        asyncio.create_task(auto_blog_scheduler(bot))
-        asyncio.create_task(vk_long_poll_listener(bot))
+        tasks = [
+            asyncio.create_task(customer_reminders_scheduler(bot)),
+            asyncio.create_task(auto_blog_scheduler(bot)),
+            asyncio.create_task(vk_long_poll_listener(bot)),
+        ]
+        ok_config = OKConfig.from_env(os.environ)
+        if ok_config is not None:
+            async def notify_ok_manager(user_id, product_name):
+                await send_manager_alerts(
+                    bot, f"Обращение в Одноклассниках по позиции «{escape(product_name)}».\n"
+                    f"Покупатель: https://ok.ru/profile/{user_id}\n"
+                    f"Ответьте в сообщениях группы https://ok.ru/group/{ok_config.group_id}",
+                )
 
-        await dp.start_polling(bot)
+            tasks.append(asyncio.create_task(run_ok_bot(
+                ok_config, runner.app["order_catalog"], os.path.join(BASE_DIR, "ok_bot.sqlite3"),
+                consult, notify_ok_manager,
+            ), name="ok-long-poll"))
+
+        await dp.start_polling(bot, close_bot_session=False)
     finally:
-        await bot.session.close()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            if runner is not None:
+                await runner.cleanup()
+        finally:
+            await bot.session.close()
 
 
 if __name__ == "__main__":
