@@ -1,0 +1,114 @@
+{
+  "red_cap": {
+    "title": "Красный Мухомор (колпак 1-й сорт)",
+    "baseGrams": 50,
+    "basePrice": 1250,
+    "minGrams": 50,
+    "available": true
+  },
+  "red_cap_2": {
+    "title": "Красный Мухомор (Колпак 2-й сорт)",
+    "baseGrams": 50,
+    "basePrice": 1000,
+    "minGrams": 50,
+    "available": true
+  },
+  "panther_extra": {
+    "title": "Пантерный Мухомор (Колпак 1-й сорт)",
+    "baseGrams": 50,
+    "basePrice": 4000,
+    "minGrams": 50,
+    "available": true
+  },
+  "panther_cap_2": {
+    "title": "Пантерный Мухомор (Колпак 2-й сорт)",
+    "baseGrams": 50,
+    "basePrice": 3750,
+    "minGrams": 50,
+    "available": true
+  },
+  "panther_1": {
+    "title": "Пантерный Мухомор (шляпки 1-й сорт)",
+    "baseGrams": 50,
+    "basePrice": 3500,
+    "minGrams": 50,
+    "available": true
+  },
+  "panther_second": {
+    "title": "Пантерный Мухомор (шляпки 2-й сорт)",
+    "baseGrams": 50,
+    "basePrice": 3000,
+    "minGrams": 50,
+    "available": true
+  },
+  "chanterelle_1": {
+    "title": "Лисичка свежая (1-й сорт)",
+    "baseGrams": 1000,
+    "basePrice": 4200,
+    "minGrams": 1000,
+    "available": true
+  },
+  "chanterelle_2": {
+    "title": "Лисичка свежая (2-й сорт)",
+    "baseGrams": 1000,
+    "basePrice": 3800,
+    "minGrams": 1000,
+    "available": true
+  },
+  "gaba_tea": {
+    "title": "Габба Рубиновая",
+    "baseGrams": 50,
+    "basePrice": 1000,
+    "minGrams": 50,
+    "available": true
+  },
+  "gaba_topaz": {
+    "title": "Габба Топаз",
+    "baseGrams": 50,
+    "basePrice": 1000,
+    "minGrams": 50,
+    "available": true
+  },
+  "gaba_diamond": {
+    "title": "Габба Бриллиант",
+    "baseGrams": 50,
+    "basePrice": 1000,
+    "minGrams": 50,
+    "available": true
+  },
+  "puer_tea": {
+    "title": "Пуэр Королевский",
+    "baseGrams": 50,
+    "basePrice": 600,
+    "minGrams": 50,
+    "available": true
+  },
+  "puer_xiatuo": {
+    "title": "Пуэр Ся-То",
+    "baseGrams": 50,
+    "basePrice": 600,
+    "minGrams": 50,
+    "available": true
+  },
+  "lion_mane_1kg": {
+    "title": "Мицелий Ежовика (Россия)",
+    "baseGrams": 100,
+    "basePrice": 500,
+    "minGrams": 100,
+    "available": true
+  },
+  "lion_mane": {
+    "title": "Мицелий Ежовика Опт (Россия)",
+    "baseGrams": 10000,
+    "basePrice": 25000,
+    "minGrams": 10000,
+    "available": true
+  },
+  "taiga_herbs": {
+    "title": "Таежный сбор трав",
+    "baseGrams": 50,
+    "basePrice": 650,
+    "minGrams": 50,
+    "available": true
+  }
+}

@@ -17,6 +17,8 @@ FILES=(
   telegram_auth.py
   telegram_oidc.py
   auth_schema.sql
+  cart.py
+  order_catalog.json
 )
 
 log() { printf '[deploy] %s\n' "$*"; }
@@ -64,29 +66,30 @@ done
 
 health_check() {
   systemctl is-active --quiet "$SERVICE" || return 1
-  "$PYTHON" - <<'PY'
+  "$PYTHON" - "$@" <<'PY'
 import sys
 import time
 import urllib.error
 import urllib.request
 
-url = "http://127.0.0.1:8080/api/auth/me"
-for attempt in range(10):
+def check(path):
     try:
-        with urllib.request.urlopen(url, timeout=3) as response:
-            status = response.status
+        with urllib.request.urlopen("http://127.0.0.1:8080" + path, timeout=3) as response:
+            return response.status
     except urllib.error.HTTPError as exc:
-        status = exc.code
-    except Exception:
-        status = None
+        return exc.code
+    except OSError:
+        return None
 
-    # Для /api/auth/me запрос без Bearer-токена должен вернуть 401.
-    if status == 401:
-        print("HTTP API OK: /api/auth/me -> 401 (ожидаемо без токена)")
+paths = ["/api/auth/me", *sys.argv[1:]]
+for attempt in range(10):
+    statuses = [check(path) for path in paths]
+    if all(status == 401 for status in statuses):
+        print(f"HTTP API OK: {', '.join(paths)} -> 401 без токена")
         sys.exit(0)
     time.sleep(2)
 
-print(f"HTTP API health check failed; последний статус: {status}")
+print(f"HTTP API health check failed; статусы: {statuses}")
 sys.exit(1)
 PY
 }
@@ -134,7 +137,7 @@ if ! systemctl restart "$SERVICE"; then
 fi
 
 log "Проверка службы и HTTP API..."
-if ! health_check; then
+if ! health_check /api/cart; then
   rollback || true
   exit 1
 fi

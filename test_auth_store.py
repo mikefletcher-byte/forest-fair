@@ -45,11 +45,12 @@ class AuthStoreTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
-        self.assertEqual(version, 3)
+        self.assertEqual(version, 4)
         self.assertEqual(user["user_id"], user_id)
         self.assertEqual(user["is_active"], 1)
         self.assertTrue(
-            {"oidc_transactions", "auth_login_tickets", "email_code_send_events"}
+            {"oidc_transactions", "auth_login_tickets", "email_code_send_events",
+             "shopping_carts", "shopping_cart_merges"}
             <= tables
         )
 
@@ -65,7 +66,7 @@ class AuthStoreTests(unittest.TestCase):
             }
         finally:
             conn.close()
-        self.assertEqual(version, 3)
+        self.assertEqual(version, 4)
         self.assertTrue(
             {
                 "users", "auth_links", "sessions", "email_codes",
