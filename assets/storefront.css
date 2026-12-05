@@ -135,10 +135,35 @@ button { cursor: pointer; }
 #bottomBar { left: 50%; transform: translateX(-50%); width: min(600px,95vw); bottom: 10px; border-radius: 14px; }
 body.overlay-open .mobile-dock,body.overlay-open .contact-fab,body.overlay-open .contact-rail,body.overlay-open #bottomBar,
 body.keyboard-open .mobile-dock,body.keyboard-open .contact-fab { visibility: hidden; pointer-events: none; }
-@media (min-width:1100px) and (max-width:1599px) {
+@media (min-width:1024px) and (max-width:1599px) {
     .app-container,.mast-inner { margin-left: var(--edge); width: calc(100% - var(--edge) - var(--rail-space) - 6px); }
 }
-@media (max-width:1099px) {
+.desktop-subtitle { display: none; }
+@media (min-width:768px) {
+    body { background: #0b1811; }
+    body::before {
+        display: block;
+        left: max(37%, calc(50% - 220px));
+        right: max(0px, calc(50% - 900px));
+        height: clamp(440px, 38vw, 580px);
+        z-index: 0;
+        background:
+            linear-gradient(0deg,#0b1811 1%,#0b1811df 15%,transparent 55%),
+            linear-gradient(90deg,#0b1811 0%,#0b1811bb 16%,transparent 42%,#0b18112b 72%,#0b1811 100%),
+            linear-gradient(180deg,#0b1811dc,transparent 27%),
+            url("taiga.webp") center 48% / cover no-repeat;
+    }
+    .bg-branch-left,.bg-branch-right,.bg-deer,.bg-fox { display: none; }
+    .masthead { background: transparent; border-bottom-color: #9c855a44; }
+    .mast-tools { border-left-color: #9c855a66; }
+    .header { padding-top: clamp(24px, 2.8vw, 42px); }
+    .header::before { content: none; }
+    .header p { max-width: 550px; color: #f3e7c9; font-weight: 400; }
+    .mobile-subtitle { display: none; }
+    .desktop-subtitle { display: inline; }
+    .contact-rail { background: #112219f7; border-color: #8d774d; box-shadow: 0 5px 16px #0003; }
+}
+@media (max-width:1023px) {
     .header::before { right: -24px; }
     .app-container,.mast-inner { width: calc(100% - 48px); }
     .catalog { grid-template-columns: repeat(2,minmax(0,1fr)); }
