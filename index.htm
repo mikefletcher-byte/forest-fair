@@ -64,18 +64,6 @@
             min-height: 100vh;
         }
 
-        body::before {
-            content: "";
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 340px;
-            background: radial-gradient(ellipse 75% 65% at 50% 0%, rgba(217, 119, 36, 0.16) 0%, rgba(30, 58, 43, 0.25) 45%, transparent 100%);
-            pointer-events: none;
-            z-index: 1;
-        }
-
         .app-container {
             max-width: 720px;
             margin: 0 auto;
@@ -94,44 +82,11 @@
             overflow: hidden;
         }
 
-        .bg-branch-left {
-            position: absolute;
-            top: -10px;
-            left: -20px;
-            width: 180px;
-            opacity: 0.22;
-        }
-
-        .bg-branch-right {
-            position: absolute;
-            top: 40px;
-            right: -25px;
-            width: 170px;
-            opacity: 0.22;
-            transform: scaleX(-1);
-        }
-
-        .bg-deer {
-            position: absolute;
-            bottom: 140px;
-            left: -10px;
-            width: 160px;
-            opacity: 0.12;
-        }
-
-        .bg-fox {
-            position: absolute;
-            bottom: 80px;
-            right: 5px;
-            width: 120px;
-            opacity: 0.14;
-        }
-
         .firefly {
             position: absolute;
             width: 6px;
             height: 6px;
-            background: radial-gradient(circle, #ffe57f 0%, rgba(245,185,66,0) 70%);
+            background: radial-gradient(circle, #ffe19a 0%, #efbd5555 39%, transparent 73%);
             border-radius: 50%;
             opacity: 0.6;
             animation: floatFirefly 8s infinite ease-in-out alternate;
@@ -1027,22 +982,6 @@
 <body>
 
     <div class="forest-bg-decor" aria-hidden="true">
-        <svg class="bg-branch-left" viewBox="0 0 200 200" fill="none">
-            <path d="M0 10 Q80 40 150 110" stroke="#4f7756" stroke-width="5" stroke-linecap="round"/>
-            <path d="M40 25 L80 10 M55 35 L100 25 M75 50 L120 45 M95 65 L140 65 M30 22 L45 65 M60 40 L75 85 M90 62 L105 105" stroke="#689c70" stroke-width="3" stroke-linecap="round"/>
-            <circle cx="95" cy="70" r="8" fill="#8c5830"/>
-            <circle cx="52" cy="42" r="7" fill="#8c5830"/>
-        </svg>
-        <svg class="bg-branch-right" viewBox="0 0 200 200" fill="none">
-            <path d="M0 10 Q80 40 150 110" stroke="#4f7756" stroke-width="5" stroke-linecap="round"/>
-            <path d="M40 25 L80 10 M55 35 L100 25 M75 50 L120 45 M95 65 L140 65 M30 22 L45 65 M60 40 L75 85 M90 62 L105 105" stroke="#689c70" stroke-width="3" stroke-linecap="round"/>
-        </svg>
-        <svg class="bg-deer" viewBox="0 0 160 160" fill="#a88b67">
-            <path d="M50 130 L55 95 L95 95 L102 130 L110 130 L103 90 L112 65 L125 60 L120 53 L110 56 L105 38 L120 22 L116 19 L104 32 L98 20 L94 22 L100 38 L95 58 L55 75 L42 68 L38 73 L48 85 L42 130 Z"/>
-        </svg>
-        <svg class="bg-fox" viewBox="0 0 140 140" fill="#d97724">
-            <path d="M35 110 Q20 95 30 75 Q45 70 55 85 L75 70 L82 48 L92 58 L104 46 L108 65 L122 72 L106 82 L95 110 Z"/>
-        </svg>
         <div class="firefly" style="top: 18%; left: 12%; animation-delay: 0s;"></div>
         <div class="firefly" style="top: 35%; left: 85%; animation-delay: 1.5s;"></div>
         <div class="firefly" style="top: 58%; left: 20%; animation-delay: 3s;"></div>
@@ -1059,7 +998,7 @@
         <div class="header">
             <div class="brand-badge"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#pine"></use></svg> Сибирская таёжная лавка • Томск <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#deer"></use></svg></div>
             <div class="title-wrapper"><span class="title-leaf"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg></span><h1 class="animated-title">Forest Fair</h1></div>
-            <p>Дикоросы, <span class="mobile-subtitle">лесные</span><span class="desktop-subtitle">лечебные</span> грибы и премиальные чаи из сибирской тайги</p>
+            <p>Дикоросы, лесные грибы и премиальные чаи из сибирской тайги</p>
         </div>
 
         <!-- Табы категорий -->

@@ -132,11 +132,12 @@ for prod_id, candidates in product_images.items():
 # Bundle the visual layer into the same document as its markup on GitHub Pages.
 # Source files remain individually editable and work when opening index.htm.
 css = Path("assets/storefront.css").read_text(encoding="utf-8")
+css = re.sub(r'url\("(forest-[a-z]+\.webp)"\)', r'url("./assets/\1")', css)
 script = Path("assets/storefront.js").read_text(encoding="utf-8")
 sprite = Path("assets/icons/forest.svg").read_text(encoding="utf-8").replace(
     "<svg ", '<svg class="icon-definitions" aria-hidden="true" ', 1)
 html = html.replace('<link rel="stylesheet" href="./assets/storefront.css">',
-                    "<style>" + css.replace('url("taiga.webp")', 'url("./assets/taiga.webp")') + "</style>")
+                    "<style>" + css + "</style>")
 html = html.replace('<script src="./assets/storefront.js"></script>', "<script>" + script + "</script>")
 html = html.replace("<body>", "<body>" + sprite).replace("./assets/icons/forest.svg#", "#")
 open("index.html", "w", encoding="utf-8").write(html)
