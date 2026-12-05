@@ -137,23 +137,18 @@ class OKConsultantTests(unittest.IsolatedAsyncioTestCase):
     def draft(self, text, verdict='PASS'):
         self.gemini.side_effect = [text, verdict]
 
-    async def test_social_replies_accept_varied_natural_language(self):
+    async def test_social_replies_are_local_without_gemini_calls(self):
         examples = (
-            ('Привет', 'Привет! Рад, что заглянули. О чём хотите узнать?'),
-            ('Здравствуйте', 'Здравствуйте! С удовольствием помогу, если у вас есть вопрос.'),
-            ('Шалом 👋', 'Шалом! Что вас интересует сегодня?'),
-            ('Добрый вечер', 'Добрый вечер! Я на связи, спрашивайте.'),
-            ('Спасибо', 'Всегда пожалуйста, рад был помочь.'),
-            ('До свидания', 'До встречи! Пусть вечер будет приятным.'),
+            ('Привет', 'Чем могу помочь'), ('Здравствуйте', 'Чем могу помочь'),
+            ('Шалом 👋', 'Чем могу помочь'), ('Добрый вечер', 'Чем могу помочь'),
+            ('Спасибо', 'Пожалуйста'), ('До свидания', 'До свидания'),
         )
-        for query, answer in examples:
+        for query, expected in examples:
             with self.subTest(query=query):
-                self.draft(answer)
-                self.assertEqual(await self.ask(query), answer)
-                generation, review = self.gemini.await_args_list[-2:]
-                self.assertIn('Проверенные сведения: {}', generation.kwargs['system_prompt'])
-                self.assertEqual(review.kwargs['system_prompt'], REVIEW_RULES)
+                answer = await self.ask(query)
+                self.assertIn(expected, answer)
                 self.assertNotIn('₽', answer)
+        self.gemini.assert_not_awaited()
 
     async def test_greeting_never_emits_catalog_even_when_gemini_proposes_it(self):
         from consultant_core import PRODUCT_PROFILES
@@ -170,8 +165,48 @@ class OKConsultantTests(unittest.IsolatedAsyncioTestCase):
             self.gemini.reset_mock()
             self.draft(draft)
             self.assertEqual(await self.ask('Шалом 👋'), 'Здравствуйте! Чем могу помочь?')
-            self.gemini.assert_awaited_once()
-        self.assertFalse(self.consultant.core.histories)
+            self.gemini.assert_not_awaited()
+        history = self.consultant.core.histories[(CHAT_ID, '123')]
+        self.assertEqual(history[-1]['parts'][0]['text'], 'Здравствуйте! Чем могу помочь?')
+
+    async def test_explicit_website_request_uses_canonical_link_without_gemini(self):
+        from consultant_format import STOREFRONT_URL
+
+        for query in ('Дай ссылку на сайт', 'А можно ссылку на ваш сайт?', 'Где ваш сайт?'):
+            with self.subTest(query=query):
+                self.assertIn(STOREFRONT_URL, await self.ask(query))
+        self.gemini.assert_not_awaited()
+        self.draft('Вот ссылка https://other.example/')
+        self.assertEqual(await self.ask('Подскажите, какой выбрать чай?'), SAFE_FALLBACK)
+        self.gemini.assert_awaited_once()
+
+    async def test_compound_question_uses_two_calls_and_preserves_its_substantive_part(self):
+        self.draft('Топаз даёт мягкий настой с цветочно-карамельным ароматом. Для подарка я бы выбрал его, если получатель любит такие ноты.')
+        query = 'Сколько стоит Бриллиант и подойдёт ли Топаз в подарок человеку, который любит мягкий чай?'
+        reply = await self.ask(query)
+        self.assertIn('Для подарка', reply)
+        self.assertIn('Габба Бриллиант — 1 000 ₽', reply)
+        self.assertNotIn('Габба Топаз —', reply)
+        self.assertEqual(self.gemini.await_count, 2)
+        generation, review = self.gemini.await_args_list
+        self.assertEqual(generation.args[0][-1]['parts'][0]['text'], query)
+        self.assertEqual(review.kwargs['system_prompt'], REVIEW_RULES)
+
+    async def test_budget_mention_does_not_replace_advice_or_supply_unrequested_price(self):
+        self.draft('Топаз подойдёт, если вы предпочитаете мягкий настой с цветочно-карамельным ароматом.')
+        reply = await self.ask('Цена сейчас не важна, мне нужен мягкий чай на подарок. Подойдёт Топаз?')
+        self.assertIn('мягкий настой', reply)
+        self.assertNotIn('₽', reply)
+        self.assertEqual(self.gemini.await_count, 2)
+
+    async def test_compound_website_request_keeps_verified_answer_and_official_link(self):
+        from consultant_format import STOREFRONT_URL
+
+        self.draft('У настоя Топаза цветочно-карамельный аромат.')
+        reply = await self.ask('Пришлите ссылку на сайт и расскажите, чем пахнет Топаз')
+        self.assertIn('цветочно-карамельный аромат', reply)
+        self.assertIn(STOREFRONT_URL, reply)
+        self.assertEqual(self.gemini.await_count, 2)
 
     async def test_explicit_catalog_only_contains_approved_selections(self):
         reply = await self.ask('Покажи весь ассортимент')
@@ -194,6 +229,9 @@ class OKConsultantTests(unittest.IsolatedAsyncioTestCase):
         for query, expected in answers:
             self.assertIn(expected, await self.ask(query))
         self.assertNotIn('Топаз', await self.ask('Сколько стоит доставка?'))
+        prices = await self.ask('Сколько стоят Топаз и Бриллиант?')
+        self.assertIn('Габба Топаз — 1 234 ₽', prices)
+        self.assertIn('Габба Бриллиант — 1 000 ₽', prices)
         self.gemini.assert_not_awaited()
         for draft in ('Отдам чай за 15 ₽.', 'Топаз в наличии.', 'Вам положена скидка.'):
             self.draft(draft)
@@ -203,6 +241,7 @@ class OKConsultantTests(unittest.IsolatedAsyncioTestCase):
         comparison = 'Топаз даёт мягкий настой с цветочно-карамельным ароматом. Бриллиант — ферментированный чай Габба, а его вкусовые ноты в карточке не указаны.'
         self.draft(comparison)
         self.assertEqual(await self.ask('Чем Топаз отличается от Бриллианта?'), comparison)
+        self.assertEqual(self.gemini.await_count, 2)
         self.assertIn('цветочно-карамельный аромат', self.gemini.await_args_list[-2].kwargs['system_prompt'])
         selection = 'Если вам ближе древесно-ореховые ноты, я бы посмотрел на Королевский пуэр.'
         self.draft(selection)
@@ -229,9 +268,10 @@ class OKConsultantTests(unittest.IsolatedAsyncioTestCase):
     async def test_restrictions_and_negation_apply_before_manager_handoff(self):
         for query in ('Позовите менеджера по мухоморам', 'Хочу Габбу Рубиновую', 'Как лечиться сбором трав?'):
             self.assertEqual(await self.ask(query), OUT_OF_SCOPE)
+        self.gemini.assert_not_awaited()
         self.assertIn('1 000 ₽', await self.ask('Не подключайте менеджера, подскажите цену Топаза'))
         self.notify.assert_not_awaited()
-        self.gemini.assert_not_awaited()
+        self.gemini.reset_mock()
         self.draft('Сбор трав поможет лечить болезни.')
         self.assertEqual(await self.ask('Расскажите про сбор трав'), SAFE_FALLBACK)
         self.gemini.assert_awaited_once()

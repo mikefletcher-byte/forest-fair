@@ -6,6 +6,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from consultant_format import STOREFRONT_URL
+
 
 @dataclass(frozen=True)
 class ProductProfile:
@@ -74,18 +76,27 @@ CATALOG_REQUEST = re.compile(
 GREETINGS = re.compile(r"(?:привет(?:ик|ствую)?|здравствуй(?:те)?|шалом|салют|хай|hello|hi|доброго времени суток|добр(?:ый (?:день|вечер)|ое утро))(?: всем)?")
 THANKS = re.compile(r"(?:(?:большое|огромное) )?(?:спасибо|благодарю)(?: (?:большое|огромное|вам|за (?:ответ|помощь|совет|информацию)))*")
 GOODBYE = re.compile(r"(?:до свидания|до встречи|пока|всего доброго|хорошего (?:дня|вечера))")
-SOCIAL_FALLBACKS = {
+SOCIAL_REPLIES = {
     "greeting": "Здравствуйте! Чем могу помочь?",
     "thanks": "Пожалуйста! Если появятся вопросы, пишите.",
     "goodbye": "До свидания! Хорошего дня.",
 }
-PRICE_REQUEST = re.compile(r"\b(?:сколько\s+(?:(?:он|она|оно|это|у вас|будет)\s+)*сто\w*|цен(?:а|ы|у|е|ой|ам)|стоимост\w*|почем)\b")
-DELIVERY_COST = re.compile(r"\b(?:стоит|стоимость|цена) доставк\w*\b")
-STOCK_REQUEST = re.compile(r"\b(?:в наличии|наличие|остал[оа]\w*|есть ли (?!доставк))\b")
-PAYMENT_REQUEST = re.compile(r"\b(?:оплат\w*|платить|наличными)\b")
-DELIVERY_REQUEST = re.compile(r"\b(?:доставк\w*|самовывоз\w*|доставля\w*)\b")
-BREW_REQUEST = re.compile(r"\b(?:завари\w*|заварк\w*|заварив\w*|пролив\w*)\b")
-COMPARE_REQUEST = re.compile(r"\b(?:сравн\w*|отлич\w*|вкус\w*|аромат\w*|опиш\w*)\b")
+PRODUCT_NAME = re.compile(r"\b(?:" + "|".join([
+    r"габб[ауы]?", r"пуэр[ау]?", r"чай|чая|чаю", r"(?:свеж\w*\s+)?(?:сибирск\w*\s+)?лисич\w*(?:\s*1 й сорт)?",
+    r"мицели\w*\s+ежовик\w*\s+гребенчат\w*", *(profile.aliases for profile in PRODUCT_PROFILES.values()),
+]) + r")\b")
+REQUEST_PREFIX = re.compile(r"^(?:(?:а|еще|пожалуйста|подскажи(?:те)?|скажи(?:те)?|напиши(?:те)?|уточни(?:те)?) )+")
+PRICE_REQUEST = re.compile(r"(?:сколько (?:(?:он|она|оно|это|у вас|будет) )*сто(?:ит|ят|ить)|цена|цену|стоимость|почем)")
+STOCK_REQUEST = re.compile(r"(?:(?:он|она|это) )?(?:(?:есть(?: ли)? )?в наличии|наличие|есть ли(?: (?:он|она|это|у вас))?(?: в наличии)?|остал(?:ся|ась|ось|ись))")
+PAYMENT_REQUEST = re.compile(r"(?:(?:как|чем|можно ли|можно) )?(?:оплатить(?: наличными| переводом)?|оплата(?: наличными| переводом)?|платить наличными|наличными)")
+DELIVERY_REQUEST = re.compile(r"(?:(?:сколько стоит|сколько будет стоить|стоимость|цена|есть ли|есть|как работает|у вас есть) )?(?:доставка|доставки|самовывоз)|как вы доставляете")
+SITE_REQUEST = re.compile(
+    r"(?:(?:да(?:й|йте)|пришл(?:и|ите)|скин(?:ь|ьте)|отправ(?:ь|ьте)|можно|есть(?: ли)?(?: у вас)?) )?"
+    r"ссылк[ау] (?:на )?(?:ваш )?(?:сайт|витрину|интернет магазин)(?: forest fair)?"
+    r"|(?:(?:какой у вас|где(?: (?:ваш|найти ваш))?|есть ли у вас) )?(?:сайт|адрес сайта)"
+)
+BREW_REQUEST = re.compile(r"\b(?:как (?:его |ее |лучше )?завари\w*|как (?:его |ее )?заваривать|температур\w* (?:воды|заваривания))\b")
+CLAUSE_BOUNDARY = re.compile(r"[?!;\n]+|[.,](?=\s)|\s+(?:и|а|но)\s+")
 
 UNVERIFIED_COMMERCIAL = re.compile(
     r"[₽$€]|\b(?:руб(?:ль|ля|лей|левых)?|usd|eur|скидк\w*|промокод\w*|в наличии|на складе|"
@@ -186,23 +197,48 @@ class ConsultationCore:
             details.append("доступно по каталогу" if product.get("available") else "нет в наличии по каталогу")
         return f"{PRODUCT_PROFILES[key].title} — {', '.join(details)}."
 
-    def authoritative_details(self, query, products):
-        price = PRICE_REQUEST.search(query) is not None and not DELIVERY_COST.search(query)
-        stock = STOCK_REQUEST.search(query) is not None
+    def requested_details(self, query, products):
+        query = REQUEST_PREFIX.sub("", query).removesuffix(" пожалуйста")
+        if SITE_REQUEST.fullmatch(query):
+            return f"Вот сайт Forest Fair: {STOREFRONT_URL}"
+        if DELIVERY_REQUEST.fullmatch(query):
+            return DELIVERY
+        if PAYMENT_REQUEST.fullmatch(query):
+            return PAYMENT
+        # Match the question left after removing catalog names, not keywords
+        # buried in a larger request or a statement about the buyer's budget.
+        question = " ".join(PRODUCT_NAME.sub("", query).split())
+        if len(products) > 1:
+            question = re.sub(r"(?: (?:и|или))+$", "", question)
+        price = PRICE_REQUEST.fullmatch(question) is not None
+        stock = STOCK_REQUEST.fullmatch(question) is not None
+        if not (price or stock):
+            return None
+        if not products:
+            return "Какой товар вас интересует?"
+        lines = [self.price_line(item, price=price, stock=stock) for item in products]
+        if stock:
+            lines.append(STOCK_NOTE)
+        return "\n".join(lines)
+
+    def authoritative_details(self, key, message, query):
+        mentioned = self.mentioned(query)
+        context = self.contextual_products(key) if not mentioned else ()
+        direct = self.requested_details(query, mentioned or context)
+        if direct:
+            return direct, True
+
         lines = []
-        if DELIVERY_REQUEST.search(query):
-            lines.append(DELIVERY)
-        if PAYMENT_REQUEST.search(query):
-            lines.append(PAYMENT)
-        if price or stock:
-            if products:
-                lines.extend(self.price_line(item, price=price, stock=stock) for item in products)
-                if stock:
-                    lines.append(STOCK_NOTE)
-            elif not lines:
-                lines.append("Какой товар вас интересует?")
-        brewing = BREW_REQUEST.search(query) is not None
-        if brewing and products:
+        for clause in CLAUSE_BOUNDARY.split(message.casefold()):
+            clause = normalize_query(clause)
+            if not clause:
+                continue
+            products = self.mentioned(clause) or (mentioned if len(mentioned) == 1 else context)
+            detail = self.requested_details(clause, products)
+            if detail:
+                lines.append(detail)
+            if not BREW_REQUEST.search(clause):
+                continue
             guides = {}
             for item in products:
                 profile = PRODUCT_PROFILES[item]
@@ -210,23 +246,20 @@ class ConsultationCore:
                     guides.setdefault(profile.brewing, []).append(profile.title)
             for guide, titles in guides.items():
                 lines.append(f"{', '.join(titles)}. {guide}" if len(guides) > 1 else guide)
-        return "\n".join(lines), brewing or COMPARE_REQUEST.search(query) is not None
+        return "\n".join(dict.fromkeys(lines)), False
 
-    def valid_draft(self, reply, social):
-        if not isinstance(reply, str) or not reply.strip() or len(reply) > (360 if social else 1500):
+    def valid_draft(self, reply):
+        if not isinstance(reply, str) or not reply.strip() or len(reply) > 1500:
             return False
         text = unicodedata.normalize("NFKC", reply)
         if NON_PLAIN.search(text) or UNVERIFIED_COMMERCIAL.search(text) or self.restricted(text):
             return False
         if any(unicodedata.category(char).startswith("C") and char != "\n" for char in text):
             return False
-        titles = self.mentioned(text)
-        if social and (titles or re.search(r"\b(?:габба|пуэр\w*|прайс\w*)\b|^[•*–-]", text, re.I | re.M)):
-            return False
         # Numerical advice and prices are furnished by the application.
         if any(char.isnumeric() for char in text.replace("(1-й сорт)", "")):
             return False
-        return len(titles) <= 3 and not CATALOG_CLAIM.search(normalize_query(text))
+        return len(self.mentioned(text)) <= 3 and not CATALOG_CLAIM.search(normalize_query(text))
 
     async def reply(self, key, message):
         query = normalize_query(message)
@@ -234,39 +267,41 @@ class ConsultationCore:
         if self.restricted(query):
             self.histories.pop(key, None)
             return OUT_OF_SCOPE
+        if social:
+            reply = SOCIAL_REPLIES[social]
+            self.remember(key, message, reply)
+            return reply
         if CATALOG_REQUEST.fullmatch(query):
             reply = ("\n".join(f"• {self.price_line(item)}" for item in self.products) + f"\n{STOCK_NOTE}"
                      if self.products else "Ассортимент для консультаций пока уточняется.")
             self.remember(key, message, reply)
             return reply
 
-        products = self.mentioned(query) or self.contextual_products(key)
-        details, wants_description = self.authoritative_details(query, products)
-        if details and not wants_description:
+        details, complete = self.authoritative_details(key, message, query)
+        if complete:
             self.remember(key, message, details)
             return details
 
-        facts = {} if social else {
+        facts = {
             profile.title: {"description": profile.description, "taste": profile.taste,
                             "brewing": profile.brewing, "recommendable": bool(self.products[item].get("available"))}
             for item, profile in PRODUCT_PROFILES.items() if item in self.products
         }
-        directive = (f"Текущее сообщение — {social}. Ответь только на социальную реплику."
-                     if social else "Ответь на текущий вопрос покупателя.")
+        directive = "Ответь на текущий вопрос покупателя."
         if details:
-            directive += " Приложение отдельно приложит запрошенные числовые и операционные сведения."
+            directive += " Ответь на остальные части запроса. Приложение отдельно приложит эти проверенные сведения: " + details
         prompt = CONVERSATION_RULES + " " + directive + " Проверенные сведения: " + json.dumps(facts, ensure_ascii=False)
 
         async def verify(draft, history):
             payload = json.dumps({"conversation": history, "draft": draft, "facts": facts,
-                                  "social": social, "verified_addendum": details}, ensure_ascii=False)
+                                  "verified_addendum": details}, ensure_ascii=False)
             verdict = await self.consult({}, None, payload, system_prompt=REVIEW_RULES)
             return verdict == "PASS"
 
         try:
             draft = await asyncio.wait_for(self.consult(
                 self.histories, key, message, system_prompt=prompt,
-                accept=lambda reply: self.valid_draft(reply, social), verify=verify,
+                accept=self.valid_draft, verify=verify,
             ), timeout=30)
         except asyncio.TimeoutError:
             draft = None
@@ -275,7 +310,7 @@ class ConsultationCore:
             final = f"{draft.strip()}\n\n{details}"
             self.histories[key][-1]["parts"][0]["text"] = final
         else:
-            final = draft or details or SOCIAL_FALLBACKS.get(social, SAFE_FALLBACK)
+            final = draft or details or SAFE_FALLBACK
             if details and not draft:
                 self.remember(key, message, final)
         self.trim(key)
