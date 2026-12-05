@@ -1210,6 +1210,7 @@ body.keyboard-open .mobile-dock,body.keyboard-open .contact-fab { visibility: hi
     *,*::before,*::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
 }
 </style>
+    <link rel="stylesheet" href="./assets/web-chat.css">
 </head>
 <body><svg class="icon-definitions" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
   <symbol id="sprig" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21C8 16 13 12 20 3"/><g fill="#8d9f57"><path d="M7 17c-4-1-4-5-3-8 3 2 5 5 3 8Zm4-5c-2-2-2-6 0-9 2 3 3 6 0 9Zm4-3c0-4 3-6 7-7-1 4-3 7-7 7Z"/><path d="M8 17c3-4 6-4 11-4-3 4-6 6-11 4Z"/></g></g></symbol>
@@ -1315,7 +1316,7 @@ body.keyboard-open .mobile-dock,body.keyboard-open .contact-fab { visibility: hi
                 <a class="contact-card-link" data-short="Telegram" href="https://t.me/ForestFair70" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/telegram.svg" alt=""><span>Сообщество Telegram<small class="contact-sub">@ForestFair70 · Отзывы и блог</small></span></a>
                 <a class="contact-card-link" data-short="ВКонтакте" href="https://vk.com/forestfair70" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/vk.svg" alt=""><span>Группа ВКонтакте<small class="contact-sub">Товары и статьи Forest Fair</small></span></a>
                 <a class="contact-card-link" data-short="Одноклассники" href="https://ok.ru/group/70000062509587" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/ok.svg" alt=""><span>Одноклассники<small class="contact-sub">Сообщество «Лесная ярмарка»</small></span></a>
-                <a class="contact-card-link" data-short="Консультант" href="https://t.me/ForestFairTomsk_bot" target="_blank" rel="noopener noreferrer"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#chat"></use></svg><span>Онлайн-консультант<small class="contact-sub">@ForestFairTomsk_bot · Подбор продукции</small></span></a>
+                <a class="contact-card-link" data-short="Консультант" href="#web-consultant"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#chat"></use></svg><span>Онлайн-консультант<small class="contact-sub">Подбор продукции и вопросы</small></span></a>
             </div>
         </section>
 
@@ -1547,7 +1548,7 @@ function closeContactSheet() {
         compact.lastElementChild.textContent = link.dataset.short;
         compact.setAttribute("aria-label", link.dataset.short);
         document.getElementById("sheetLinks").append(compact);
-        if (!["Менеджер", "Консультант"].includes(link.dataset.short)) {
+        if (link.dataset.short !== "Менеджер") {
             document.getElementById("railLinks").append(compact.cloneNode(true));
         }
     }
@@ -2597,5 +2598,6 @@ function closeContactSheet() {
         window.addEventListener("forestfair:session-ended", () => setAuthUi(null));
         loadTelegramSdk().then(restoreAuthState);
     </script>
+    <script src="./assets/web-chat.js" defer></script>
 </body>
 </html>

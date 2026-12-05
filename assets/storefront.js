@@ -43,7 +43,7 @@ function closeContactSheet() {
         compact.lastElementChild.textContent = link.dataset.short;
         compact.setAttribute("aria-label", link.dataset.short);
         document.getElementById("sheetLinks").append(compact);
-        if (!["Менеджер", "Консультант"].includes(link.dataset.short)) {
+        if (link.dataset.short !== "Менеджер") {
             document.getElementById("railLinks").append(compact.cloneNode(true));
         }
     }

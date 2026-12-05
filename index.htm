@@ -978,6 +978,7 @@
         }
     </style>
     <link rel="stylesheet" href="./assets/storefront.css">
+    <link rel="stylesheet" href="./assets/web-chat.css">
 </head>
 <body>
 
@@ -1046,7 +1047,7 @@
                 <a class="contact-card-link" data-short="Telegram" href="https://t.me/ForestFair70" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/telegram.svg" alt=""><span>Сообщество Telegram<small class="contact-sub">@ForestFair70 · Отзывы и блог</small></span></a>
                 <a class="contact-card-link" data-short="ВКонтакте" href="https://vk.com/forestfair70" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/vk.svg" alt=""><span>Группа ВКонтакте<small class="contact-sub">Товары и статьи Forest Fair</small></span></a>
                 <a class="contact-card-link" data-short="Одноклассники" href="https://ok.ru/group/70000062509587" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/ok.svg" alt=""><span>Одноклассники<small class="contact-sub">Сообщество «Лесная ярмарка»</small></span></a>
-                <a class="contact-card-link" data-short="Консультант" href="https://t.me/ForestFairTomsk_bot" target="_blank" rel="noopener noreferrer"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#chat"></use></svg><span>Онлайн-консультант<small class="contact-sub">@ForestFairTomsk_bot · Подбор продукции</small></span></a>
+                <a class="contact-card-link" data-short="Консультант" href="#web-consultant"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#chat"></use></svg><span>Онлайн-консультант<small class="contact-sub">Подбор продукции и вопросы</small></span></a>
             </div>
         </section>
 
@@ -2176,5 +2177,6 @@
         window.addEventListener("forestfair:session-ended", () => setAuthUi(null));
         loadTelegramSdk().then(restoreAuthState);
     </script>
+    <script src="./assets/web-chat.js" defer></script>
 </body>
 </html>

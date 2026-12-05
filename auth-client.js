@@ -28,6 +28,7 @@
       user: data.user,
       session_id: data.session_id
     }));
+    window.dispatchEvent(new Event("forestfair:session-changed"));
   }
 
   function clearSession() {
@@ -202,6 +203,7 @@
   }
 
   async function logout() {
+    window.dispatchEvent(new Event("forestfair:session-ending"));
     const token = readToken();
     if (!token) {
       if (readToken() === token) clearSession();
