@@ -56,6 +56,7 @@
     $("ffChatNotify").hidden=!(chat && chat.mode==="pending" && chat.notice==="failed");
     $("ffChatNotify").disabled=busy;
     manager.textContent=chat&&chat.mode==="pending"?"Отменить ожидание":"Позвать менеджера";
+    manager.hidden=!!chat&&chat.mode==="active";
     manager.disabled=busy||!chat||chat.mode==="active"||(!managerAvailable&&chat.mode!=="pending");
     form.querySelector("button").disabled=busy||!chat; if(scroll||atBottom) log.scrollTop=log.scrollHeight;
   }
