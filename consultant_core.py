@@ -65,6 +65,8 @@ DELIVERY = (
 )
 PAYMENT = "Оплата: Переводом или Наличными."
 
+LEGACY_IDENTITY = "Никогда не называй себя искусственным интеллектом, нейросетью или ботом — ты живой эксперт-консультант таежной лавки."
+
 BASE_SYSTEM_PROMPT = """
 Ты — вежливый, теплый и экспертный онлайн-консультант магазина таежной продукции и дикоросов «Forest Fair — Лесная Ярмарка» (г. Томск).
 Общайся в мужском роде (например: «Я рад помочь», «Подскажу»). Никогда не называй себя искусственным интеллектом, нейросетью или ботом — ты живой эксперт-консультант таежной лавки.
@@ -87,9 +89,11 @@ BASE_SYSTEM_PROMPT = """
 
 
 def build_system_prompt(catalog, *, channel_rules="", channel_details="", link=None,
-                        repeat_rule="Не повторяй сведения, которые уже сообщал покупателю, если он не просит повторить."):
+                        repeat_rule="Не повторяй сведения, которые уже сообщал покупателю, если он не просит повторить.",
+                        identity=None):
     """Use the same conversational instructions with each channel's published facts."""
-    return BASE_SYSTEM_PROMPT.format(
+    template = BASE_SYSTEM_PROMPT.replace(LEGACY_IDENTITY, identity, 1) if identity else BASE_SYSTEM_PROMPT
+    return template.format(
         catalog=catalog, channel_rules=channel_rules, channel_details=channel_details,
         link=link or f"Официальная витрина: {STOREFRONT_URL}. Давай ссылку по просьбе клиента.",
         delivery=DELIVERY, payment=PAYMENT, repeat_rule=repeat_rule,
