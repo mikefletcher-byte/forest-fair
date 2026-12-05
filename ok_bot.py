@@ -11,8 +11,9 @@ from dataclasses import dataclass, field
 
 import aiohttp
 
+from consultant_core import OUT_OF_SCOPE, PRODUCT_PROFILES
 from ok_api import CHAT_ID, MESSAGE_CREATED, OKAPI, OKAPIError
-from ok_consultant import OKConsultant, OUT_OF_SCOPE, PRODUCT_PROFILES
+from ok_consultant import OKConsultant
 
 
 logger = logging.getLogger(__name__)

@@ -451,11 +451,13 @@ async def call_gemini_rest(contents_list, use_system=True, *, system_prompt=None
     return None
 
 
-async def consult(histories, key, query, *, system_prompt=None, accept=None):
+async def consult(histories, key, query, *, system_prompt=None, accept=None, verify=None):
     # Keep whole turns and only save replies that passed the channel's validation.
     history = histories.get(key, [])[-10:] + [{"role": "user", "parts": [{"text": query}]}]
     reply = await call_gemini_rest(history, system_prompt=system_prompt)
     if not reply or (accept is not None and not accept(reply)):
+        return None
+    if verify is not None and not await verify(reply, history):
         return None
     histories[key] = history + [{"role": "model", "parts": [{"text": reply}]}]
     return reply
@@ -2003,8 +2005,9 @@ async def main():
         ok_config = OKConfig.from_env(os.environ)
         if ok_config is not None:
             async def notify_ok_manager(user_id, product_name):
+                topic = f" по позиции «{escape(product_name)}»" if product_name else " (общий вопрос)"
                 return await send_manager_alerts(
-                    bot, f"Обращение в Одноклассниках по позиции «{escape(product_name)}».\n"
+                    bot, f"Обращение в Одноклассниках{topic}.\n"
                     f"Покупатель: https://ok.ru/profile/{user_id}\n"
                     f"Ответьте в сообщениях группы https://ok.ru/group/{ok_config.group_id}",
                 )

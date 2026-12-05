@@ -12,6 +12,7 @@ FILES=(
   ok_api.py
   ok_bot.py
   ok_consultant.py
+  consultant_core.py
   vk_auth.py
   auth_api.py
   auth_store.py
