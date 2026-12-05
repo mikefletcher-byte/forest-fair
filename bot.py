@@ -37,6 +37,7 @@ from consultant_format import STOREFRONT_URL, format_reply
 from auth_email import EmailCodeService
 from email_auth_api import register_email_auth_routes
 from ok_bot import OKConfig, run_ok_bot
+from web_chat_api import register_web_chat
 from telegram_auth import TelegramInitDataError, verify_telegram_init_data
 from vk_auth import (
     DEFAULT_VK_REDIRECT_URI,
@@ -395,7 +396,7 @@ def extract_gemini_text(data: dict) -> str | None:
     return result or None
 
 
-async def call_gemini_rest(contents_list, use_system=True, *, system_prompt=None):
+async def call_gemini_rest(contents_list, use_system=True, *, system_prompt=None, before_attempt=None):
     if not GEMINI_API_KEY:
         logging.warning("Gemini: API-ключ не настроен.")
         return None
@@ -411,6 +412,8 @@ async def call_gemini_rest(contents_list, use_system=True, *, system_prompt=None
     timeout = aiohttp.ClientTimeout(total=35, connect=10)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         for model_name in MODELS_POOL:
+            if before_attempt is not None:
+                await before_attempt()
             url = (
                 "https://generativelanguage.googleapis.com/v1beta/models/"
                 + model_name
@@ -440,10 +443,13 @@ async def call_gemini_rest(contents_list, use_system=True, *, system_prompt=None
     return None
 
 
-async def consult(histories, key, query, *, system_prompt=None, accept=None):
+async def consult(histories, key, query, *, system_prompt=None, accept=None, before_attempt=None):
     # Keep whole turns and only save replies that passed the channel's validation.
     history = histories.get(key, [])[-10:] + [{"role": "user", "parts": [{"text": query}]}]
-    reply = await call_gemini_rest(history, system_prompt=system_prompt)
+    kwargs = {"system_prompt": system_prompt}
+    if before_attempt is not None:
+        kwargs["before_attempt"] = before_attempt
+    reply = await call_gemini_rest(history, **kwargs)
     if not reply or (accept is not None and not accept(reply)):
         return None
     histories[key] = history + [{"role": "model", "parts": [{"text": reply}]}]
@@ -1391,6 +1397,15 @@ async def show_promo(message: Message):
     await message.answer(text=PROMO_TEXT, reply_markup=main_kb)
 
 
+async def web_chat_command_enabled(message: Message, web_chat=None):
+    return web_chat is not None
+
+
+@dp.message(Command("webchat"), F.chat.type == ChatType.PRIVATE, web_chat_command_enabled)
+async def web_chat_manager_command(message: Message, web_chat):
+    await web_chat.telegram_command(message)
+
+
 @dp.message(F.chat.type == ChatType.PRIVATE, F.text)
 async def consultant_handler(message: Message, bot: Bot):
     await check_and_save_manager(message.from_user)
@@ -1739,6 +1754,10 @@ async def start_http_api(bot: Bot):
     app.router.add_post("/api/order", handle_external_order)
     app.router.add_route("OPTIONS", "/api/orders", handle_options)
     app.router.add_get("/api/orders", handle_get_orders)
+    app["web_chat"] = register_web_chat(
+        app, os.environ, auth_store, order_catalog, consult, bot,
+        lambda: get_saved_id(MANAGER_CHAT_ID_FILE),
+    )
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 8080)
@@ -2004,7 +2023,11 @@ async def main():
                 consult, notify_ok_manager,
             ), name="ok-long-poll"))
 
-        await dp.start_polling(bot, close_bot_session=False)
+        web_chat = runner.app.get("web_chat")
+        if web_chat is not None:
+            await dp.start_polling(bot, close_bot_session=False, web_chat=web_chat)
+        else:
+            await dp.start_polling(bot, close_bot_session=False)
     finally:
         for task in tasks:
             task.cancel()

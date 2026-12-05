@@ -13,6 +13,10 @@ FILES=(
   ok_bot.py
   ok_consultant.py
   consultant_core.py
+  web_consultant.py
+  web_chat_api.py
+  web_chat_store.py
+  web_chat_schema.sql
   vk_auth.py
   auth_api.py
   auth_store.py
