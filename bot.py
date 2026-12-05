@@ -1406,6 +1406,22 @@ async def web_chat_manager_command(message: Message, web_chat):
     await web_chat.telegram_command(message)
 
 
+@dp.callback_query(F.data.startswith("wc:"), web_chat_command_enabled)
+async def web_chat_manager_callback(callback: CallbackQuery, web_chat):
+    await web_chat.telegram_callback(callback)
+
+
+async def web_chat_reply_enabled(message: Message, web_chat=None):
+    if web_chat is None or not message.reply_to_message or not message.from_user:
+        return False
+    return bool(await asyncio.to_thread(web_chat.store.reply_target, message.from_user.id, message.reply_to_message.message_id))
+
+
+@dp.message(F.chat.type == ChatType.PRIVATE, F.text, web_chat_reply_enabled)
+async def web_chat_manager_reply(message: Message, web_chat):
+    await web_chat.telegram_reply(message)
+
+
 @dp.message(F.chat.type == ChatType.PRIVATE, F.text)
 async def consultant_handler(message: Message, bot: Bot):
     await check_and_save_manager(message.from_user)

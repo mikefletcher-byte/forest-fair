@@ -172,12 +172,13 @@ class WebChatStore:
             row = self.insert(db, thread_id, 'buyer', text, client_id, status)
             if handoff and mode not in ('pending', 'active'):
                 self.begin_manager(db, thread_id)
-                action = 'notify'
+                action = 'notify:' + db.execute('SELECT case_id FROM web_chat_cases WHERE thread_id=?', (thread_id,)).fetchone()[0]
             self.touch(db, thread)
             return row, action
 
     @staticmethod
     def begin_manager(db, thread_id):
+        db.execute('INSERT OR REPLACE INTO web_chat_cases(thread_id,case_id) VALUES (?,?)', (thread_id, uuid4().hex))
         db.execute("UPDATE web_chat_threads SET mode='pending', manager_id=NULL, notice='sending' WHERE id=?", (thread_id,))
         db.execute("UPDATE web_chat_messages SET status='cancelled' WHERE thread_id=? AND status='processing'", (thread_id,))
 
@@ -185,16 +186,43 @@ class WebChatStore:
         with self.write() as db:
             thread = self.owned(db, thread_id, user_id, token)
             if thread['mode'] == 'active' or (thread['mode'] == 'pending' and thread['notice'] != 'failed'):
-                return False
+                return None
             self.consume(db, scope, 3, 300, int(time.time()))
             self.begin_manager(db, thread_id)
             self.touch(db, thread)
-            return True
+            return db.execute('SELECT case_id FROM web_chat_cases WHERE thread_id=?', (thread_id,)).fetchone()[0]
 
-    def notice_result(self, thread_id, sent):
+    def case_id(self, thread_id):
+        with self.auth_store._connect() as db:
+            row = db.execute('SELECT case_id FROM web_chat_cases WHERE thread_id=?', (thread_id,)).fetchone()
+            return row[0] if row else None
+
+    def record_notice(self, thread_id, case_id, manager_id, message_id):
         with self.write() as db:
-            db.execute("UPDATE web_chat_threads SET notice=? WHERE id=? AND mode='pending' AND notice='sending'",
-                       ('sent' if sent else 'failed', thread_id))
+            db.execute('INSERT OR IGNORE INTO web_chat_telegram_messages VALUES (?,?,?,?)',
+                       (manager_id, message_id, thread_id, case_id))
+
+    def reply_target(self, manager_id, message_id):
+        with self.auth_store._connect() as db:
+            row = db.execute('SELECT thread_id,case_id FROM web_chat_telegram_messages WHERE manager_id=? AND message_id=?',
+                             (manager_id, message_id)).fetchone()
+            return tuple(row) if row else None
+
+    def cancel_manager(self, thread_id, user_id, token):
+        with self.write() as db:
+            thread = self.owned(db, thread_id, user_id, token)
+            if thread['mode'] == 'active':
+                raise ChatError('manager_already_connected')
+            if thread['mode'] == 'pending':
+                db.execute("UPDATE web_chat_threads SET mode='ai',manager_id=NULL,notice=NULL WHERE id=?", (thread_id,))
+                db.execute('DELETE FROM web_chat_cases WHERE thread_id=?', (thread_id,))
+                self.insert(db, thread_id, 'system', 'Ожидание менеджера отменено. Консультацию ведёт ИИ.')
+                self.touch(db, thread)
+
+    def notice_result(self, thread_id, sent, case_id=None):
+        with self.write() as db:
+            db.execute("UPDATE web_chat_threads SET notice=? WHERE id=? AND mode='pending' AND notice='sending' AND (? IS NULL OR EXISTS (SELECT 1 FROM web_chat_cases WHERE thread_id=? AND case_id=?))",
+                       ('sent' if sent else 'failed', thread_id, case_id, thread_id, case_id))
 
     def finish_turn(self, thread_id, buyer_id, reply, status):
         with self.write() as db:
@@ -227,11 +255,14 @@ class WebChatStore:
             state = {**self.public(thread), 'latest_buyer': dict(latest) if latest else None}
             return state, [dict(row) for row in page], len(rows) > limit
 
-    def manager_action(self, thread_id, manager_id, action, text=None, *, source_id=None):
+    def manager_action(self, thread_id, manager_id, action, text=None, *, source_id=None, case_id=None):
         with self.write() as db:
             thread = db.execute('SELECT * FROM web_chat_threads WHERE id=? AND expires_at > ?',
                                 (thread_id, int(time.time()))).fetchone()
             if not thread or thread['mode'] not in ('pending', 'active'):
+                raise ChatError('manager_request_not_found', 404)
+            if case_id is not None and not db.execute('SELECT 1 FROM web_chat_cases WHERE thread_id=? AND case_id=?',
+                                                      (thread_id, case_id)).fetchone():
                 raise ChatError('manager_request_not_found', 404)
             if action == 'read' and (thread['mode'] == 'pending' or thread['manager_id'] == manager_id):
                 return

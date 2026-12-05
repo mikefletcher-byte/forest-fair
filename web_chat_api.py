@@ -8,6 +8,7 @@ import logging
 import re
 
 from aiohttp import web
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from auth_api import get_bearer_session
 from consultant_core import PRODUCT_PROFILES
@@ -103,8 +104,9 @@ class WebChat:
             fallback = self.consultant.health_fallback(buyer['text']) or FALLBACK
             await asyncio.to_thread(self.store.finish_turn, thread_id, buyer['id'], reply or fallback, status)
 
-    async def notify(self, thread_id, *, initial, text=None):
+    async def notify(self, thread_id, *, initial, text=None, case_id=None):
         sent = False
+        case_id = case_id or await asyncio.to_thread(self.store.case_id, thread_id)
         try:
             manager = self.manager_id()
             if manager:
@@ -115,14 +117,65 @@ class WebChat:
                                f'/webchat read {thread_id}\n\n{context}')
                 else:
                     content = f'Сообщение с сайта {thread_id}\n{text[:800]}\n\n/webchat reply {thread_id} Текст'
-                await asyncio.wait_for(self.bot.send_message(chat_id=manager, text=content, parse_mode=None), 8)
+                keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text=label, callback_data=f'wc:{action}:{case_id}')
+                    for label, action in (('Принять обращение', 'a'), ('История диалога', 'r'), ('Завершить обращение', 'c'))
+                ]])
+                delivered = await asyncio.wait_for(self.bot.send_message(chat_id=manager, text=content, parse_mode=None,
+                                                                         reply_markup=keyboard), 8)
+                message_id = getattr(delivered, 'message_id', None)
+                if isinstance(message_id, int):
+                    await asyncio.to_thread(self.store.record_notice, thread_id, case_id, manager, message_id)
                 sent = True
         except Exception as exc:
             logger.warning('Web chat manager notification failed (%s)', type(exc).__name__)
         finally:
             if initial:
-                await asyncio.to_thread(self.store.notice_result, thread_id, sent)
+                await asyncio.to_thread(self.store.notice_result, thread_id, sent, case_id)
         return sent
+
+    async def telegram_callback(self, callback):
+        if not callback.from_user or callback.from_user.id != self.manager_id() or not callback.message or callback.message.chat.type != 'private':
+            await callback.answer('Доступ запрещён', show_alert=True)
+            return
+        match = re.fullmatch(r'wc:([arc]):([0-9a-f]{32})', callback.data or '')
+        if not match:
+            await callback.answer('Некорректное обращение', show_alert=True)
+            return
+        case = match[2]
+        with self.auth_store._connect() as db:
+            row = db.execute('SELECT thread_id FROM web_chat_cases WHERE case_id=?', (case,)).fetchone()
+        if not row:
+            await callback.answer('Обращение уже завершено или отменено', show_alert=True)
+            return
+        action = {'a': 'accept', 'r': 'read', 'c': 'close'}[match[1]]
+        try:
+            await asyncio.to_thread(self.store.manager_action, row[0], callback.from_user.id, action, case_id=case)
+            if action == 'read':
+                rows = await asyncio.to_thread(self.store.context, row[0], None, 8)
+                content = '\n'.join(f"{item['role']}: {redact(item['text'])[:300]}" for item in rows)
+                await callback.message.answer(content or 'Сообщений пока нет.', parse_mode=None)
+            await callback.answer({'accept':'Обращение принято', 'read':'История отправлена', 'close':'Обращение завершено'}[action])
+        except ChatError:
+            await callback.answer('Обращение недоступно', show_alert=True)
+
+    async def telegram_reply(self, message):
+        if not message.from_user or message.from_user.id != self.manager_id() or message.chat.type != 'private' or not message.reply_to_message:
+            return False
+        target = await asyncio.to_thread(self.store.reply_target, message.from_user.id, message.reply_to_message.message_id)
+        if not target:
+            return False
+        reply = redact(message.text or '', keep_site=True).strip()
+        if not 1 <= len(reply) <= 1800:
+            await message.answer('Введите ответ длиной до 1800 знаков.', parse_mode=None)
+            return True
+        try:
+            await asyncio.to_thread(self.store.manager_action, target[0], message.from_user.id, 'reply', reply,
+                                    source_id=f'tg:{message.from_user.id}:{message.message_id}', case_id=target[1])
+            await message.answer('Ответ отправлен покупателю.', parse_mode=None)
+        except ChatError:
+            await message.answer('Обращение недоступно. Проверьте, что оно принято и активно.', parse_mode=None)
+        return True
 
     async def telegram_command(self, message):
         if not message.from_user or message.from_user.id != self.manager_id() or message.chat.type != 'private':
@@ -212,8 +265,12 @@ class WebChat:
             return response
         if action == 'manager':
             started = await asyncio.to_thread(self.store.request_manager, *identity, f'manager:{peer}')
-            if started and not await self.notify(thread, initial=True):
+            if started and not await self.notify(thread, initial=True, case_id=started):
                 raise ChatError('manager_unavailable', 503)
+            chat, _, _ = await asyncio.to_thread(self.store.page, *identity, limit=1)
+            return self.response(request, {'chat': chat})
+        if action == 'cancel-manager':
+            await asyncio.to_thread(self.store.cancel_manager, *identity)
             chat, _, _ = await asyncio.to_thread(self.store.page, *identity, limit=1)
             return self.response(request, {'chat': chat})
 
@@ -242,8 +299,8 @@ class WebChat:
             if error is not None:
                 return self.response(request, {'error': error.code, 'message_id': buyer['id']}, error.status,
                                      retry_after=error.retry_after)
-        elif operation == 'notify':
-            if not await self.notify(thread, initial=True):
+        elif operation.startswith('notify:'):
+            if not await self.notify(thread, initial=True, case_id=operation.split(':', 1)[1]):
                 return self.response(request, {'error': 'manager_unavailable', 'message_id': buyer['id']}, 503)
         elif operation == 'manager':
             chat, _, _ = await asyncio.to_thread(self.store.page, *identity, limit=1)
@@ -306,7 +363,7 @@ def register_web_chat(app, env, auth_store, catalog, consult, bot, manager_id):
     for path, methods in ((r'/api/chat/{action:status}', ('GET',)),
                           (r'/api/chat/{action:session|merge}', ('POST',)),
                           (r'/api/chat/{thread}/{action:history|updates|case}', ('GET',)),
-                          (r'/api/chat/{thread}/{action:send|manager|clear}', ('POST',))):
+                          (r'/api/chat/{thread}/{action:send|manager|cancel-manager|clear}', ('POST',))):
         for method in (*methods, 'OPTIONS'):
             app.router.add_route(method, path, handle)
 

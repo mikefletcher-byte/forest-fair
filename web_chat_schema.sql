@@ -32,3 +32,15 @@ CREATE TABLE IF NOT EXISTS web_chat_limits (
     PRIMARY KEY (scope, bucket)
 );
 CREATE INDEX IF NOT EXISTS web_chat_limit_expiry ON web_chat_limits(expires_at);
+
+CREATE TABLE IF NOT EXISTS web_chat_cases (
+    thread_id TEXT PRIMARY KEY REFERENCES web_chat_threads(id) ON DELETE CASCADE,
+    case_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS web_chat_telegram_messages (
+    manager_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    thread_id TEXT NOT NULL REFERENCES web_chat_threads(id) ON DELETE CASCADE,
+    case_id TEXT NOT NULL,
+    PRIMARY KEY (manager_id, message_id)
+);

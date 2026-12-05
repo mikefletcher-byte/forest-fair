@@ -214,6 +214,48 @@ class WebChatTests(unittest.IsolatedAsyncioTestCase):
         preflight = (await self.request('OPTIONS', 'session'))[0]
         self.assertEqual(preflight.headers['Access-Control-Allow-Credentials'], 'true')
 
+    async def test_cancel_race_reopen_and_stale_buttons(self):
+        thread, cookie = await self.guest()
+        self.telegram.send_message.return_value = SimpleNamespace(message_id=300)
+        self.assertEqual((await self.request('POST', f'{thread}/manager', headers=cookie))[0].status, 200)
+        old_case = self.service.store.case_id(thread)
+        response, data = await self.request('POST', f'{thread}/cancel-manager', headers=cookie)
+        self.assertEqual(data['chat']['mode'], 'ai')
+        with self.assertRaises(ChatError):
+            self.service.store.manager_action(thread, 72, 'accept', case_id=old_case)
+        self.service.store.notice_result(thread, True, old_case)
+        self.assertEqual((await self.request('POST', f'{thread}/manager', headers=cookie))[0].status, 200)
+        new_case = self.service.store.case_id(thread)
+        self.assertNotEqual(old_case, new_case)
+        self.service.store.manager_action(thread, 72, 'accept', case_id=new_case)
+        self.assertEqual((await self.request('POST', f'{thread}/cancel-manager', headers=cookie))[0].status, 409)
+
+    async def test_inline_and_reply_are_authorized_and_deduplicated(self):
+        thread, cookie = await self.guest()
+        self.telegram.send_message.return_value = SimpleNamespace(message_id=301)
+        await self.request('POST', f'{thread}/manager', headers=cookie)
+        keyboard = self.telegram.send_message.await_args.kwargs['reply_markup']
+        self.assertEqual([x.text for x in keyboard.inline_keyboard[0]],
+                         ['Принять обращение', 'История диалога', 'Завершить обращение'])
+        case = self.service.store.case_id(thread)
+        callback = SimpleNamespace(from_user=SimpleNamespace(id=72), message=SimpleNamespace(chat=SimpleNamespace(type='private'), answer=AsyncMock()),
+                                   data=f'wc:a:{case}', answer=AsyncMock())
+        await self.service.telegram_callback(callback)
+        message = SimpleNamespace(from_user=SimpleNamespace(id=72), chat=SimpleNamespace(type='private'),
+                                  reply_to_message=SimpleNamespace(message_id=301), message_id=400,
+                                  text='Здравствуйте! Чем помочь?', answer=AsyncMock())
+        self.assertTrue(await self.service.telegram_reply(message))
+        self.assertTrue(await self.service.telegram_reply(message))
+        self.assertEqual(sum(m['role'] == 'manager' for m in (await self.read(thread, cookie))['messages']), 1)
+        message.from_user.id = 73
+        self.assertFalse(await self.service.telegram_reply(message))
+
+    async def test_confirmed_promo_and_wrong_discount(self):
+        consultant = self.service.consultant
+        self.assertIsNotNone(consultant.safe_answer('Промокод FOREST10 даёт скидку 10%.'))
+        self.assertIsNone(consultant.safe_answer('Промокод FOREST10 даёт скидку 50%.'))
+        self.assertIsNone(consultant.safe_answer('Промокод FOREST20 даёт скидку 10%.'))
+
     async def test_privacy_invalid_claims_and_generation_error(self):
         thread, cookie = await self.guest()
         self.replies = ['Габба Топаз стоит 1000 ₽ за 50 г.', 'Габба Топаз стоит 700 ₽.', None]

@@ -17,7 +17,8 @@ WEB_RULES = (
     'Не переноси характеристики одного сорта на другой. '
     'Используй только позиции и коммерческие сведения из каталога ниже. Цену указывай в ₽ и называй позицию и вес '
     'в том же предложении. Статус наличия указывай по каталогу, фактические остатки подтверждает менеджер. '
-    'Не обещай скидки, сроки и выполнение действий. Ссылку на магазин давай по просьбе. '
+    'Промокод FOREST10 даёт скидку 10% на продукцию. Другие скидки и условия не обещай. '
+    'Не обещай сроки и выполнение действий. Ссылку на магазин давай по просьбе. '
     'Не советуй опасную продукцию и не объясняй её употребление. На медицинский вопрос ответь бережно по существу: '
     'не назначай средства, дозы и курсы, не обещай лечебный эффект и не предлагай покупку для лечения. '
     'Ответ о здоровье начни с сути сомнения, без торговых предложений и повторного представления. '
@@ -95,8 +96,14 @@ class WebConsultant:
         normalized = normalize_query(text)
         if not text or DANGEROUS.search(normalized) or MEDICAL.search(normalized):
             return None
-        if re.search(r'\b(?:скидк\w*|промокод\w*|forest10|системный промпт|system_prompt|api key)\b', normalized):
+        if re.search(r'\b(?:системный промпт|system_prompt|api key)\b', normalized):
             return None
+        if re.search(r'\b(?:скидк\w*|промокод\w*|forest\d+)\b|%', normalized + ' ' + text.casefold()):
+            codes = re.findall(r'\bforest\d+\b', normalized)
+            percentages = re.findall(r'(\d+)\s*(?:%|процент\w*)', text.casefold())
+            if (any(code != 'forest10' for code in codes) or any(value != '10' for value in percentages)
+                    or (re.search(r'\bпромокод\w*\b', normalized) and not codes)):
+                return None
         if HEALTH_CONTEXT.search(normalize_query(query)) and (
             CURRENCY.search(text) or re.search(r'\b(?:подойдет|попробуйте|действу\w* мягко|поможет расслабиться)\b', normalized)
         ):
