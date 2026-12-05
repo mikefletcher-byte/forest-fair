@@ -1,7 +1,7 @@
 // The generated page bundles its styles, UI script and icon sprite together.
-const CACHE = "forest-fair-storefront-v1";
+const CACHE = "forest-fair-storefront-v2";
 const shell = [
-    "./index.html", "./auth-client.js?v=cart-1", "./cart-client.js?v=ui-1",
+    "./index.html", "./auth-client.js?v=cart-1", "./cart-client.js?v=ui-2",
     "./manifest.json", "./icon-192.png", "./icon-512.png", "./assets/taiga.webp",
     "./assets/icons/telegram.svg", "./assets/icons/vk.svg", "./assets/icons/ok.svg",
     "./assets/icons/avito.svg"
@@ -9,7 +9,7 @@ const shell = [
 const staticURLs = new Set(shell.map(path => new URL(path, self.registration.scope).href));
 
 self.addEventListener("install", event => {
-    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(shell)));
+    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(shell)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", event => {
     event.waitUntil((async () => {

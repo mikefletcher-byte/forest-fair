@@ -321,6 +321,7 @@ async function submitFinalOrder() {
     const house = field("orderHouse");
     const epoch = cartEpoch;
     const button = document.getElementById("submitOrderBtn");
+    const readyLabel = Array.from(button.childNodes);
     button.disabled = true;
     button.textContent = "Отправляем заказ…";
     orderSubmitting = true;
@@ -364,7 +365,7 @@ async function submitFinalOrder() {
     } finally {
         orderSubmitting = false;
         button.disabled = false;
-        button.innerHTML = forestIcon("check") + " Подтвердить заказ";
+        button.replaceChildren(...readyLabel);
         renderCartPanel();
     }
 }
