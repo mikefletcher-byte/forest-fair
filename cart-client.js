@@ -181,6 +181,14 @@ function renderCartPanel() {
     const busy = !!cartTask || orderSubmitting || cartAccount === "restoring";
     const count = document.getElementById("cartBadge");
     count.textContent = lines.length;
+    for (const badge of document.querySelectorAll("[data-cart-count]")) {
+        if (badge.textContent !== String(lines.length)) {
+            badge.textContent = lines.length;
+            badge.classList.add("count-updated");
+            badge.addEventListener("animationend", () => badge.classList.remove("count-updated"), {once: true});
+        }
+        badge.parentElement.setAttribute("aria-label", "Корзина, позиций: " + lines.length);
+    }
     document.getElementById("cartOpenBtn").setAttribute("aria-label", "Корзина, позиций: " + lines.length);
     if (!dialog.hasAttribute("open")) return;
 
@@ -313,6 +321,7 @@ async function submitFinalOrder() {
     const house = field("orderHouse");
     const epoch = cartEpoch;
     const button = document.getElementById("submitOrderBtn");
+    const readyLabel = Array.from(button.childNodes);
     button.disabled = true;
     button.textContent = "Отправляем заказ…";
     orderSubmitting = true;
@@ -356,7 +365,7 @@ async function submitFinalOrder() {
     } finally {
         orderSubmitting = false;
         button.disabled = false;
-        button.textContent = "✓ Подтвердить заказ";
+        button.replaceChildren(...readyLabel);
         renderCartPanel();
     }
 }

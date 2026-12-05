@@ -1,10 +1,47 @@
-self.addEventListener('install', (e) => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-self.addEventListener('fetch', (e) => {
-    const url = new URL(e.request.url);
-    // Let the browser send API requests directly. Safari 15 can add
-    // Cache-Control to a CORS preflight when a worker forwards the request.
-    if (e.request.method !== 'GET' || url.origin !== self.location.origin ||
-        url.pathname.startsWith('/api/')) return;
-    e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+// The generated page bundles its styles, UI script and icon sprite together.
+const CACHE = "forest-fair-storefront-v6";
+const shell = [
+    "./index.html", "./auth-client.js?v=cart-1", "./cart-client.js?v=ui-2",
+    "./manifest.json", "./icon-192.png", "./icon-512.png",
+    "./assets/forest-canopy.webp", "./assets/forest-mist.webp", "./assets/forest-sunbeams.webp",
+    "./assets/icons/telegram.svg", "./assets/icons/vk.svg", "./assets/icons/ok.svg",
+    "./assets/icons/avito.svg"
+];
+const staticURLs = new Set(shell.map(path => new URL(path, self.registration.scope).href));
+
+self.addEventListener("install", event => {
+    event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(shell)).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", event => {
+    event.waitUntil((async () => {
+        for (const name of await caches.keys()) {
+            if (name.startsWith("forest-fair-storefront-") && name !== CACHE) await caches.delete(name);
+        }
+        await self.clients.claim();
+    })());
+});
+self.addEventListener("fetch", event => {
+    const request = event.request;
+    const url = new URL(request.url);
+    // Safari 15 must send API requests directly to avoid worker-induced CORS preflights.
+    if (request.method !== "GET" || url.origin !== self.location.origin ||
+        url.pathname.startsWith("/api/")) return;
+    const home = request.mode === "navigate" &&
+        [new URL("./", self.registration.scope).pathname, new URL("./index.html", self.registration.scope).pathname].includes(url.pathname);
+    if (!home && !staticURLs.has(url.href)) return;
+    event.respondWith((async () => {
+        const cache = await caches.open(CACHE);
+        const key = home ? "./index.html" : request;
+        try {
+            const response = await fetch(request);
+            if (response.ok && (!home || !url.search)) {
+                try { await cache.put(key, response.clone()); } catch (_) { /* A full disk should not block viewing. */ }
+            }
+            return response;
+        } catch (error) {
+            const saved = await cache.match(key);
+            if (saved) return saved;
+            throw error;
+        }
+    })());
 });

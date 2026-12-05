@@ -1,24 +1,12 @@
 import base64, io, json, os, re
+from pathlib import Path
 from PIL import Image
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-# 1. ЧИСТИМ ПРОБЕЛЫ В BOT.PY
-if os.path.exists("bot.py"):
-    bot_code = open("bot.py", "r", encoding="utf-8").read().replace("\u00a0", " ")
-    open("bot.py", "w", encoding="utf-8").write(bot_code)
-    print("OK: bot.py очищен от кривых пробелов!")
-
-# 2. СОЗДАЕМ SW.JS (ЕСЛИ ЕГО НЕТ)
-sw_code = """self.addEventListener('install', (e) => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-self.addEventListener('fetch', (e) => e.respondWith(fetch(e.request).catch(() => caches.match(e.request))));
-"""
-open("sw.js", "w", encoding="utf-8").write(sw_code)
-
 # 3. БЕРЕМ ЧИСТЫЙ ИСХОДНИК INDEX.HTM
 html = open("index.htm", "r", encoding="utf-8").read().replace("\u00a0", " ")
-open("index.htm", "w", encoding="utf-8").write(html)
+
 
 # The web catalog owns product definitions; publish a server-side price snapshot.
 catalog_source = html.split("var products = [", 1)[1].split("\n        ];", 1)[0]
@@ -49,7 +37,7 @@ if not logo_path and os.path.exists("Pictures"):
 
 if logo_path:
     img_logo = Image.open(logo_path).convert("RGBA")
-    
+
     # Сохраняем физические файлы иконок
     icon192 = img_logo.resize((192, 192), Image.Resampling.LANCZOS)
     icon512 = img_logo.resize((512, 512), Image.Resampling.LANCZOS)
@@ -141,5 +129,16 @@ for prod_id, candidates in product_images.items():
         html = re.sub(pattern, r'\g<1>' + new_data_uri + r'\g<2>', html)
         print("OK для", prod_id, "-> взят файл:", found_path)
 
+# Bundle the visual layer into the same document as its markup on GitHub Pages.
+# Source files remain individually editable and work when opening index.htm.
+css = Path("assets/storefront.css").read_text(encoding="utf-8")
+css = re.sub(r'url\("(forest-[a-z]+\.webp)"\)', r'url("./assets/\1")', css)
+script = Path("assets/storefront.js").read_text(encoding="utf-8")
+sprite = Path("assets/icons/forest.svg").read_text(encoding="utf-8").replace(
+    "<svg ", '<svg class="icon-definitions" aria-hidden="true" ', 1)
+html = html.replace('<link rel="stylesheet" href="./assets/storefront.css">',
+                    "<style>" + css + "</style>")
+html = html.replace('<script src="./assets/storefront.js"></script>', "<script>" + script + "</script>")
+html = html.replace("<body>", "<body>" + sprite).replace("./assets/icons/forest.svg#", "#")
 open("index.html", "w", encoding="utf-8").write(html)
 print("ГОТОВО! Все файлы для PWA и GitHub успешно собраны!")
