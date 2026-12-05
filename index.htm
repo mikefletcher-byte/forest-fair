@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Forest Fair — Лесная Ярмарка</title>
 
     <!-- Подтверждение прав Яндекс и Google -->
@@ -1022,10 +1022,11 @@
             .cart-dialog .modal-actions { flex-direction: column-reverse; }
         }
     </style>
+    <link rel="stylesheet" href="./assets/storefront.css">
 </head>
 <body>
 
-    <div class="forest-bg-decor">
+    <div class="forest-bg-decor" aria-hidden="true">
         <svg class="bg-branch-left" viewBox="0 0 200 200" fill="none">
             <path d="M0 10 Q80 40 150 110" stroke="#4f7756" stroke-width="5" stroke-linecap="round"/>
             <path d="M40 25 L80 10 M55 35 L100 25 M75 50 L120 45 M95 65 L140 65 M30 22 L45 65 M60 40 L75 85 M90 62 L105 105" stroke="#689c70" stroke-width="3" stroke-linecap="round"/>
@@ -1049,94 +1050,66 @@
         <div class="firefly" style="top: 88%; left: 45%; animation-delay: 2.2s;"></div>
     </div>
 
-    <div class="app-container">
+    <header class="masthead" id="home"><div class="mast-inner">
+        <a class="wordmark" href="#home"><img src="icon-192.png" width="44" height="44" alt=""><span>Forest Fair<small>Лесная ярмарка</small></span></a>
+        <nav class="mast-links" aria-label="Разделы витрины"><a href="#catalogGrid"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg>Каталог</a><button type="button"  onclick="openMyOrdersModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#package"></use></svg>Мои заказы</button><a href="#contacts"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#chat"></use></svg>Контакты</a></nav>
+        <div class="mast-tools"><button type="button" class="mast-account" onclick="openAuthModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg><span id="mastAccount">Войти</span></button><button type="button" aria-label="Корзина" onclick="openCart()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#basket"></use></svg><span class="mast-cart-label">Корзина</span><b data-cart-count>0</b></button><button type="button" class="mobile-menu" aria-label="Открыть меню" aria-controls="contactSheet" onclick="openContactSheet(true)"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#menu"></use></svg></button></div>
+    </div></header>
+    <main class="app-container">
         <div class="header">
-            <div class="brand-badge">🌲 Сибирская таежная лавка • Томск 🦌</div>
-            <div class="title-wrapper">
-                <span class="title-leaf">🌿</span>
-                <h1 class="animated-title">Forest Fair</h1>
-                <span class="title-leaf">🍄</span>
-            </div>
-            <p>Дикоросы, целебные грибы и премиальные чаи с расчетом по граммам</p>
+            <div class="brand-badge"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#pine"></use></svg> Сибирская таёжная лавка • Томск <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#deer"></use></svg></div>
+            <div class="title-wrapper"><span class="title-leaf"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg></span><h1 class="animated-title">Forest Fair</h1></div>
+            <p>Дикоросы, лесные грибы и премиальные чаи из сибирской тайги</p>
         </div>
 
         <!-- Табы категорий -->
         <div class="tabs-wrapper">
             <div class="tabs">
-                <button class="tab-btn active" onclick="filterCategory('all', this)">🌿 Все дары</button>
-                <button class="tab-btn" onclick="filterCategory('mushrooms', this)">🍄 Грибы</button>
-                <button class="tab-btn" onclick="filterCategory('tea', this)">🍵 Чаи</button>
-                <button class="tab-btn" onclick="filterCategory('herbs', this)">🌾 Ежовик и Сборы</button>
+                <button class="tab-btn active" aria-pressed="true" onclick="filterCategory('all', this)"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg> Все дары</button>
+                <button class="tab-btn" aria-pressed="false" onclick="filterCategory('mushrooms', this)"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#mushroom"></use></svg> Грибы</button>
+                <button class="tab-btn" aria-pressed="false" onclick="filterCategory('tea', this)"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#tea"></use></svg> Чаи</button>
+                <button class="tab-btn" aria-pressed="false" onclick="filterCategory('herbs', this)"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#herbs"></use></svg> Ежовик и Сборы</button>
             </div>
         </div>
 
         <!-- Верхняя панель: Установка приложения + Мои заказы (Статус) -->
         <div class="top-actions-bar">
-            <button id="authOpenBtn" class="auth-btn" onclick="openAuthModal()">👤 <span id="authOpenBtnLabel">Войти / Мой аккаунт</span></button>
+            <button id="authOpenBtn" class="auth-btn" onclick="openAuthModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg> <span id="authOpenBtnLabel">Мой аккаунт</span></button>
             <button type="button" id="cartOpenBtn" class="install-pwa-btn" onclick="openCart()">
-                <span aria-hidden="true">🛒</span> Корзина <span id="cartBadge" class="cart-badge">0</span>
+                <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#basket"></use></svg> Корзина <span id="cartBadge" class="cart-badge">0</span>
             </button>
             <button id="pwaInstallBtn" class="install-pwa-btn" onclick="installPWA()">
-                📲 <span>Установить приложение</span>
+                <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#install"></use></svg> <span>Установить приложение</span>
             </button>
             <button id="myOrdersBtn" class="my-orders-btn" onclick="openMyOrdersModal()">
-                📦 <span id="myOrdersBtnLabel">Мои заказы и статус</span>
+                <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#package"></use></svg> <span id="myOrdersBtnLabel">Мои заказы и статус</span>
             </button>
         </div>
 
         <div id="authStatusLine" class="auth-status" aria-live="polite"></div>
         <!-- Каталог товаров -->
-        <div id="catalogGrid" class="catalog"></div>
+        <div id="catalogGrid" tabindex="-1" aria-label="Каталог товаров" class="catalog"></div>
 
         <!-- Плашка промокода -->
         <div class="promo-section">
             <div class="promo-text">
-                🎁 Промокод <b>FOREST10</b> дает скидку <b>10%</b> на любую продукцию!
+                <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#coupon"></use></svg> Промокод <b>FOREST10</b> дает скидку <b>10%</b> на любую продукцию!
             </div>
             <button id="promoBtn" class="promo-btn" onclick="togglePromo()">Применить</button>
         </div>
 
         <!-- Блок контактов и площадок -->
-        <div class="contacts-section">
-            <div class="contacts-title">🌲 Контакты и наши площадки</div>
+        <section class="contacts-section" id="contacts" aria-labelledby="contactHeading">
+            <h2 class="contacts-title" id="contactHeading"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#pine"></use></svg> Контакты и наши площадки</h2>
             <div class="contacts-grid">
-                <a href="tel:+79966364566" class="contact-card-link">
-                    <span style="font-size: 20px;">📞</span>
-                    <div>
-                        Позвонить менеджеру
-                        <span class="contact-sub">Матвей: +7 (996) 636-45-66</span>
-                    </div>
-                </a>
-                <a href="https://t.me/MBarukh" target="_blank" rel="noopener" class="contact-card-link">
-                    <span style="font-size: 20px;">💬</span>
-                    <div>
-                        Личка менеджера в ТГ
-                        <span class="contact-sub">@MBarukh • Заказы и вопросы</span>
-                    </div>
-                </a>
-                <a href="https://t.me/ForestFair70" target="_blank" rel="noopener" class="contact-card-link">
-                    <span style="font-size: 20px;">🌲</span>
-                    <div>
-                        Сообщество в Telegram
-                        <span class="contact-sub">@ForestFair70 • Отзывы и блог</span>
-                    </div>
-                </a>
-                <a href="https://vk.com/forestfair70" target="_blank" rel="noopener" class="contact-card-link">
-                    <span style="font-size: 20px;">💙</span>
-                    <div>
-                        Группа ВКонтакте
-                        <span class="contact-sub">vk.com/forestfair70 • Товары и статьи</span>
-                    </div>
-                </a>
-                <a href="https://t.me/ForestFairTomsk_bot" target="_blank" rel="noopener" class="contact-card-link" style="grid-column: 1 / -1;">
-                    <span style="font-size: 20px;">🤖</span>
-                    <div>
-                        Онлайн-консультант 24/7 в Telegram
-                        <span class="contact-sub">@ForestFairTomsk_bot • Подбор продукции и заказ</span>
-                    </div>
-                </a>
+                <a class="contact-card-link" data-short="Телефон" href="tel:+79966364566"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#phone"></use></svg><span>Позвонить менеджеру<small class="contact-sub">Матвей · +7 (996) 636-45-66</small></span></a>
+                <a class="contact-card-link" data-short="Менеджер" href="https://t.me/MBarukh" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/telegram.svg" alt=""><span>Менеджер в Telegram<small class="contact-sub">@MBarukh · Заказы и вопросы</small></span></a>
+                <a class="contact-card-link" data-short="Telegram" href="https://t.me/ForestFair70" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/telegram.svg" alt=""><span>Сообщество Telegram<small class="contact-sub">@ForestFair70 · Отзывы и блог</small></span></a>
+                <a class="contact-card-link" data-short="ВКонтакте" href="https://vk.com/forestfair70" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/vk.svg" alt=""><span>Группа ВКонтакте<small class="contact-sub">Товары и статьи Forest Fair</small></span></a>
+                <a class="contact-card-link" data-short="Одноклассники" href="https://ok.ru/group/70000062509587" target="_blank" rel="noopener noreferrer"><img class="ff-icon brand-icon" src="./assets/icons/ok.svg" alt=""><span>Одноклассники<small class="contact-sub">Сообщество «Лесная ярмарка»</small></span></a>
+                <a class="contact-card-link" data-short="Консультант" href="https://t.me/ForestFairTomsk_bot" target="_blank" rel="noopener noreferrer"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#chat"></use></svg><span>Онлайн-консультант<small class="contact-sub">@ForestFairTomsk_bot · Подбор продукции</small></span></a>
             </div>
-        </div>
+        </section>
 
         <!-- Дисклеймер 18+ -->
         <div class="age-disclaimer">
@@ -1149,12 +1122,31 @@
 
         <!-- Авторская подпись -->
         <footer class="app-footer">
-            <div class="footer-brand">🌲 «Forest Fair — Лесная Ярмарка» • г. Томск</div>
+            <div class="footer-brand"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#pine"></use></svg> «Forest Fair — Лесная Ярмарка» • г. Томск</div>
             <div class="footer-author">
-                💻 Автор Digital-архитектуры проекта: 
+                <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#screen"></use></svg> Автор Digital-архитектуры проекта:
                 <a href="https://t.me/DJonWeaK" target="_blank" rel="noopener">@DJonWeaK</a>
             </div>
         </footer>
+    </main>
+
+    <nav class="mobile-dock" aria-label="Основная навигация">
+<button type="button" data-screen="home" onclick="goToSection('home')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#home"></use></svg><span>Главная</span></button>
+<button type="button" data-screen="catalog" onclick="goToSection('catalogGrid')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg><span>Каталог</span></button>
+<button type="button" data-screen="cart" onclick="openCart()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#basket"></use></svg><span>Корзина</span><b data-cart-count>0</b></button>
+<button type="button" data-screen="orders" onclick="openMyOrdersModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#package"></use></svg><span>Заказы</span></button>
+<button type="button" data-screen="profile" onclick="openAuthModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg><span>Профиль</span></button>
+    </nav>
+    <aside class="contact-rail" aria-label="Быстрая связь">
+        <button type="button" id="railToggle" aria-expanded="false" aria-label="Развернуть контакты" aria-controls="railLinks"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#chat"></use></svg><span>Связь</span></button>
+        <div id="railLinks"></div>
+    </aside>
+    <button class="contact-fab" type="button" aria-controls="contactSheet" onclick="openContactSheet(false)"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#chat"></use></svg> Связь</button>
+    <div id="contactSheet" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" onclick="if(event.target===this) closeContactSheet()">
+        <div class="modal-box contact-sheet"><div class="sheet-heading"><h2 class="modal-title" id="sheetTitle">Связаться с нами</h2>
+        <button type="button" aria-label="Закрыть меню" onclick="closeContactSheet()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#close"></use></svg></button></div>
+        <nav id="sheetSections" hidden aria-label="Разделы"><button type="button"  onclick="closeContactSheet(); goToSection('catalogGrid')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg>Каталог</button><button type="button"  onclick="closeContactSheet(); installPWA()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#install"></use></svg>Приложение</button></nav>
+        <div id="sheetLinks"></div></div>
     </div>
 
     <div id="bottomBar" class="bottom-bar">
@@ -1162,16 +1154,16 @@
             <span id="cartCountLabel" class="cart-total-label">Позиций: 0</span>
             <span id="cartTotalPrice" class="cart-total-price">0 ₽</span>
         </div>
-        <button class="checkout-btn" onclick="openCart()">🛒 Корзина</button>
+        <button class="checkout-btn" onclick="openCart()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#basket"></use></svg> Корзина</button>
     </div>
 
-    <div id="authModal" class="modal-overlay" onclick="if(event.target===this) closeAuthModal()"><div class="modal-box"><div class="modal-title">👤 Аккаунт Forest Fair</div><div class="modal-subtitle">Войдите, чтобы синхронизировать корзину, оформлять заказы и видеть историю</div><div id="authModalMessage" class="delivery-summary-box" aria-live="polite">Выберите способ входа.</div><button type="button" id="telegramLoginBtn" class="auth-provider-btn" onclick="loginWithTelegram()">✈️ Продолжить через Telegram</button><button type="button" id="emailLoginToggle" class="auth-provider-btn" onclick="toggleEmailLogin()">✉️ Войти по электронной почте</button><div id="emailLoginForm" style="display:none;margin:4px 0 10px;"><label class="form-label" for="emailLoginAddress">Электронная почта</label><input id="emailLoginAddress" class="form-input" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="name@example.com" required style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailRequestBtn" class="auth-provider-btn" onclick="requestEmailCode()">Отправить код</button><div id="emailOtpSection" style="display:none;margin-top:8px;"><label class="form-label" for="emailLoginCode">Шестизначный код из письма</label><input id="emailLoginCode" class="form-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailConfirmBtn" class="auth-provider-btn" onclick="confirmEmailLogin()">Подтвердить и войти</button><button type="button" id="emailResendBtn" class="auth-provider-btn" onclick="resendEmailCode()" disabled>Отправить повторно</button><div id="emailResendCountdown" style="font-size:12px;color:#c5d0c7;text-align:center;min-height:16px;"></div></div></div><button type="button" id="vkLoginBtn" class="auth-provider-btn" onclick="loginWithVK()">🔵 Войти через VK ID</button><div class="modal-actions"><button type="button" class="modal-back-btn" style="width:100%;" onclick="closeAuthModal()">Закрыть</button><button type="button" id="authLogoutBtn" class="modal-back-btn" style="display:none;flex:1;" onclick="logoutForestFair()">Выйти</button></div></div></div>
+    <div id="authModal" class="modal-overlay" onclick="if(event.target===this) closeAuthModal()"><div class="modal-box"><div class="modal-title"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg> Аккаунт Forest Fair</div><div class="modal-subtitle">Войдите, чтобы синхронизировать корзину, оформлять заказы и видеть историю</div><div id="authModalMessage" class="delivery-summary-box" aria-live="polite">Выберите способ входа.</div><button type="button" id="telegramLoginBtn" class="auth-provider-btn" onclick="loginWithTelegram()"><img class="ff-icon brand-icon" src="./assets/icons/telegram.svg" alt=""> Продолжить через Telegram</button><button type="button" id="emailLoginToggle" class="auth-provider-btn" onclick="toggleEmailLogin()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#mail"></use></svg> Войти по электронной почте</button><div id="emailLoginForm" style="display:none;margin:4px 0 10px;"><label class="form-label" for="emailLoginAddress">Электронная почта</label><input id="emailLoginAddress" class="form-input" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="name@example.com" required style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailRequestBtn" class="auth-provider-btn" onclick="requestEmailCode()">Отправить код</button><div id="emailOtpSection" style="display:none;margin-top:8px;"><label class="form-label" for="emailLoginCode">Шестизначный код из письма</label><input id="emailLoginCode" class="form-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" style="box-sizing:border-box;margin-bottom:8px;"><button type="button" id="emailConfirmBtn" class="auth-provider-btn" onclick="confirmEmailLogin()">Подтвердить и войти</button><button type="button" id="emailResendBtn" class="auth-provider-btn" onclick="resendEmailCode()" disabled>Отправить повторно</button><div id="emailResendCountdown" style="font-size:12px;color:#c5d0c7;text-align:center;min-height:16px;"></div></div></div><button type="button" id="vkLoginBtn" class="auth-provider-btn" onclick="loginWithVK()"><img class="ff-icon brand-icon" src="./assets/icons/vk.svg" alt=""> Войти через VK ID</button><div class="modal-actions"><button type="button" class="modal-back-btn" style="width:100%;" onclick="closeAuthModal()">Закрыть</button><button type="button" id="authLogoutBtn" class="modal-back-btn" style="display:none;flex:1;" onclick="logoutForestFair()">Выйти</button></div></div></div>
 
     <dialog id="cartDialog" class="cart-dialog" aria-labelledby="cartTitle" onclick="if(event.target===this) closeCart()">
         <div class="modal-box">
             <div class="cart-heading">
                 <h2 id="cartTitle" class="modal-title">Корзина</h2>
-                <button type="button" class="cart-text-btn" aria-label="Закрыть корзину" onclick="closeCart()">✕</button>
+                <button type="button" class="cart-text-btn" aria-label="Закрыть корзину" onclick="closeCart()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#close"></use></svg></button>
             </div>
             <p id="cartStatus" class="cart-meta" role="status" hidden></p>
             <button type="button" id="cartRetryBtn" class="cart-text-btn" onclick="refreshCart()" hidden>Обновить корзину</button>
@@ -1189,62 +1181,62 @@
     <!-- Модальное окно оформления заказа -->
     <div id="checkoutModal" class="modal-overlay">
         <div class="modal-box">
-            <div class="modal-title">📦 Оформление заказа</div>
+            <div class="modal-title"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#package"></use></svg> Оформление заказа</div>
             <div class="modal-subtitle">Доставка 500 ₽ • При заказе от 5 000 ₽ — БЕСПЛАТНО!</div>
 
             <div class="form-group">
-                <span class="form-label">Ваше имя:</span>
+                <label class="form-label" for="orderName">Ваше имя:</label>
                 <input type="text" id="orderName" class="form-input" placeholder="Как к вам обращаться?">
             </div>
 
             <div class="form-group">
                 <span class="form-label">Способ получения:</span>
                 <div class="radio-row">
-                    <div id="delivCourier" class="radio-btn active" onclick="setDeliveryMethod('courier')">🚚 Курьер / Доставка</div>
-                    <div id="delivPickup" class="radio-btn" onclick="setDeliveryMethod('pickup')">🌲 Самовывоз (Томск)</div>
+                    <button type="button" id="delivCourier" class="radio-btn active" onclick="setDeliveryMethod('courier')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#delivery"></use></svg> Курьер / Доставка</button>
+                    <button type="button" id="delivPickup" class="radio-btn" onclick="setDeliveryMethod('pickup')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#pine"></use></svg> Самовывоз (Томск)</button>
                 </div>
             </div>
 
             <div id="addressFieldsBlock">
                 <div class="form-group">
-                    <span class="form-label">Город / Населенный пункт:</span>
+                    <label class="form-label" for="orderCity">Город / Населенный пункт:</label>
                     <input type="text" id="orderCity" class="form-input" placeholder="Например: Томск">
                 </div>
                 <div class="form-group form-row-2">
                     <div>
-                        <span class="form-label">Улица:</span>
+                        <label class="form-label" for="orderStreet">Улица:</label>
                         <input type="text" id="orderStreet" class="form-input" placeholder="Улица">
                     </div>
                     <div>
-                        <span class="form-label">Дом / кв.:</span>
+                        <label class="form-label" for="orderHouse">Дом / кв.:</label>
                         <input type="text" id="orderHouse" class="form-input" placeholder="Дом, кв.">
                     </div>
                 </div>
             </div>
 
             <div class="form-group">
-                <span class="form-label">Контактный телефон *:</span>
+                <label class="form-label" for="orderPhone">Контактный телефон *:</label>
                 <input type="tel" id="orderPhone" class="form-input" placeholder="+7 (999) 000-00-00">
             </div>
 
             <div class="form-group">
                 <span class="form-label">Как вам удобно оплатить:</span>
                 <div class="radio-row">
-                    <div id="payTransfer" class="radio-btn active" onclick="setPaymentMethod('Переводом')">💳 Переводом</div>
-                    <div id="payCash" class="radio-btn" onclick="setPaymentMethod('Наличными')">💵 Наличными</div>
+                    <button type="button" id="payTransfer" class="radio-btn active" onclick="setPaymentMethod('Переводом')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#credit"></use></svg> Переводом</button>
+                    <button type="button" id="payCash" class="radio-btn" onclick="setPaymentMethod('Наличными')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#credit"></use></svg> Наличными</button>
                 </div>
             </div>
 
             <div class="form-group">
-                <span class="form-label">Комментарий к заказу (необязательно):</span>
+                <label class="form-label" for="orderComment">Комментарий к заказу (необязательно):</label>
                 <input type="text" id="orderComment" class="form-input" placeholder="Пожелания, удобное время, СДЭК/Почта...">
             </div>
 
             <div id="modalSummaryBox" class="delivery-summary-box"></div>
 
             <div class="modal-actions">
-                <button type="button" class="modal-back-btn" onclick="closeCheckoutModal()">← Назад</button>
-                <button type="button" id="submitOrderBtn" class="modal-submit-btn" onclick="submitFinalOrder()">✓ Подтвердить заказ</button>
+                <button type="button" class="modal-back-btn" onclick="closeCheckoutModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#back"></use></svg> Назад</button>
+                <button type="button" id="submitOrderBtn" class="modal-submit-btn" onclick="submitFinalOrder()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#check"></use></svg> Подтвердить заказ</button>
             </div>
         </div>
     </div>
@@ -1252,18 +1244,18 @@
     <!-- Окно успешного заказа -->
     <div id="orderSuccessModal" class="modal-overlay" onclick="if(event.target===this) closeSuccessModal()">
         <div class="modal-box">
-            <div class="modal-title" style="color: #63d48f;">✅ Заказ успешно принят!</div>
+            <div class="modal-title" style="color: #63d48f;"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#check"></use></svg> Заказ успешно принят!</div>
             <div id="orderSuccessSummary" style="font-size: 13px; color: var(--text-main); line-height: 1.5; margin: 10px 0; background: rgba(16,26,20,0.9); padding: 12px; border-radius: 12px; border: 1px solid rgba(99,212,143,0.4);"></div>
             <div style="font-size: 12px; color: var(--text-muted); line-height: 1.45; margin-bottom: 14px; background: rgba(245,185,66,0.08); padding: 10px; border-radius: 10px; border: 1px dashed rgba(245,185,66,0.4);">
-                <b style="color: var(--accent-gold);">📖 Краткая памятка Forest Fair:</b><br>
+                <b style="color: var(--accent-gold);"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#brew"></use></svg> Краткая памятка Forest Fair:</b><br>
                 • <b>Колпаки и шляпки:</b> запивать теплой водой до 40°C (не кипятком!).<br>
                 • <b>Мицелий Ежовика:</b> 1 ч.л. (3–5 г) за 20 мин до еды.<br>
                 • <b>Чай Габба:</b> 85–90°C, 5–7 г на чайник (до 6–8 проливов).<br>
                 • <b>Пуэр:</b> 95–98°C, первую заварку слить через 5 сек.
             </div>
             <div style="display: flex; gap: 8px;">
-                <button type="button" class="modal-back-btn" style="flex: 1;" onclick="closeSuccessModal(); openMyOrdersModal();">📦 Статус заказа</button>
-                <button type="button" class="modal-submit-btn" style="flex: 1;" onclick="closeSuccessModal()">🌲 Отлично!</button>
+                <button type="button" class="modal-back-btn" style="flex: 1;" onclick="closeSuccessModal(); openMyOrdersModal();"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#package"></use></svg> Статус заказа</button>
+                <button type="button" class="modal-submit-btn" style="flex: 1;" onclick="closeSuccessModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#pine"></use></svg> Отлично!</button>
             </div>
         </div>
     </div>
@@ -1271,7 +1263,7 @@
     <!-- Модальное окно отслеживания своих заказов -->
     <div id="myOrdersModal" class="modal-overlay" onclick="if(event.target===this) closeMyOrdersModal()">
         <div class="modal-box">
-            <div class="modal-title">📦 Мои заказы и статус</div>
+            <div class="modal-title"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#package"></use></svg> Мои заказы и статус</div>
             <div class="modal-subtitle">Статус обновляется в реальном времени</div>
 
             <div style="display: flex; gap: 6px; margin-bottom: 12px;">
@@ -1289,11 +1281,11 @@
     <!-- Модальное окно установки PWA -->
     <div id="pwaModal" class="modal-overlay" onclick="if(event.target===this) closePwaModal()">
         <div class="modal-box" style="text-align: center;">
-            <div class="modal-title">📲 Установка Forest Fair</div>
+            <div class="modal-title"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#install"></use></svg> Установка Forest Fair</div>
             <div id="pwaModalText" style="font-size: 13.5px; color: var(--text-main); line-height: 1.5; margin: 12px 0 18px;"></div>
             <div id="pwaOpenBrowserWrap" style="margin-bottom: 10px; display: none;">
                 <button type="button" class="modal-submit-btn" style="width: 100%;" onclick="openExternalBrowser()">
-                    🌐 Открыть в браузере (Chrome / Safari)
+                    <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#globe"></use></svg> Открыть в браузере (Chrome / Safari)
                 </button>
             </div>
             <button type="button" class="modal-back-btn" style="width: 100%;" onclick="closePwaModal()">Понятно</button>
@@ -1301,7 +1293,8 @@
     </div>
 
     <script src="./auth-client.js?v=cart-1"></script>
-    <script src="./cart-client.js?v=cart-2"></script>
+    <script src="./cart-client.js?v=ui-1"></script>
+    <script src="./assets/storefront.js"></script>
     <script>
         var tg = null;
         var telegramSdkPromise = null;
@@ -1408,7 +1401,7 @@
                     itemsLines.push("• " + items[j].title + " (" + items[j].grams + " г)");
                 }
                 var trackHtml = o.track_number
-                    ? ('<div style="margin-top:5px; color:#8ce8b1;">🚚 <b>Трек-номер:</b> <code>' + o.track_number + '</code></div>')
+                    ? ('<div style="margin-top:5px; color:#8ce8b1;"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#delivery"></use></svg> <b>Трек-номер:</b> <code>' + o.track_number + '</code></div>')
                     : '';
 
                 html +=
@@ -1417,7 +1410,7 @@
                             '<b style="color:var(--accent-gold); font-size:14px;">Заказ #' + o.order_id + '</b>' +
                             '<span style="font-size:11px; color:var(--text-muted);">' + (o.created_at || '') + '</span>' +
                         '</div>' +
-                        '<div class="order-status-pill">' + (o.status_text || '🟡 Принят') + '</div>' +
+                        '<div class="order-status-pill">' + (o.status_text || 'Принят') + '</div>' +
                         trackHtml +
                         '<div style="margin-top:6px; color:#e6d7c3;">' + itemsLines.join("<br>") + '</div>' +
                         '<div style="margin-top:6px; border-top:1px solid rgba(255,255,255,0.08); padding-top:5px; display:flex; justify-content:space-between;">' +
@@ -1432,12 +1425,13 @@
         function loadMyOrdersFromServer() {
             var container = document.getElementById("myOrdersList");
             if (!ForestFairAuth.isSignedIn()) {
+                closeMyOrdersModal();
                 renderOrdersListHtml([]);
                 openAuthModal();
                 return;
             }
 
-            container.innerHTML = '<div style="text-align:center; padding:18px; color:var(--accent-gold);">⏳ Загружаем ваши заказы...</div>';
+            container.innerHTML = '<div style="text-align:center; padding:18px; color:var(--accent-gold);"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#clock"></use></svg> Загружаем ваши заказы...</div>';
             ForestFairAuth.request("/api/orders", { method: "GET" })
                 .then(function(data) {
                     renderOrdersListHtml(Array.isArray(data.orders) ? data.orders : []);
@@ -1489,18 +1483,18 @@
                 textEl.innerHTML = 
                     "Чтобы иконка на рабочем столе открывала <b>сразу витрину магазина</b> (мимо чата):<br><br>" +
                     "1. Нажмите зеленую кнопку ниже — витрина откроется в вашем браузере.<br>" +
-                    "2. Нажмите в ней <b>«📲 Установить приложение»</b> — и на экране появится прямая иконка магазина!";
+                    "2. Нажмите в ней <b>«Установить приложение»</b> — и на экране появится прямая иконка магазина!";
             } else if (isIOS) {
                 browserBtnWrap.style.display = 'none';
                 textEl.innerHTML = 
                     "Чтобы установить магазин на экран <b>iPhone / iPad</b>:<br><br>" +
                     "1. Нажмите иконку <b>«Поделиться»</b> (квадрат со стрелкой внизу Safari).<br>" +
-                    "2. Выберите <b>«На экран „Домой“» 📲</b> — иконка будет сразу открывать витрину!";
+                    "2. Выберите <b>«На экран „Домой“»</b> — иконка будет сразу открывать витрину!";
             } else {
                 browserBtnWrap.style.display = 'none';
                 textEl.innerHTML = 
                     "Чтобы установить <b>Forest Fair</b> (в том числе повторно после удаления):<br><br>" +
-                    "Откройте меню браузера <b>⋮</b> (три точки в правом верхнем углу) и нажмите <b>«📲 Установить приложение»</b> (или «Добавить на главный экран»).";
+                    "Откройте меню браузера <b>⋮</b> (три точки в правом верхнем углу) и нажмите <b>«Установить приложение»</b> (или «Добавить на главный экран»).";
             }
 
             modal.style.display = 'flex';
@@ -1522,9 +1516,10 @@
                 minGrams: 50,
                 presets: [50, 100, 250],
                 category: "mushrooms",
-                badge: "🔥 1-й сорт",
+                badgeIcon: "flame",
+                badge: "1-й сорт",
                 desc: "Отборные плотные шляпки-колпаки 1-го сорта. Глубокий сон, снятие тревожности и мягкий вечерний курс.",
-                img: "red_cap.jpg"
+                img: "Pictures/red_cap.jpg"
             },
             {
                 id: "red_cap_2",
@@ -1534,9 +1529,10 @@
                 minGrams: 50,
                 presets: [50, 100, 250],
                 category: "mushrooms",
-                badge: "💰 Выгодно",
+                badgeIcon: "coupon",
+                badge: "Выгодно",
                 desc: "Шляпки 2-го сорта с полным сохранением природных свойств. Отличный выбор для регулярного курса.",
-                img: "red_cap_2.jpg"
+                img: "Pictures/red_cap_2.jpg"
             },
             {
                 id: "panther_extra",
@@ -1546,9 +1542,10 @@
                 minGrams: 50,
                 presets: [50, 100, 200],
                 category: "mushrooms",
-                badge: "👑 Элита",
+                badgeIcon: "gem",
+                badge: "Элита",
                 desc: "Отборные молодые шляпки-колпаки 1-го сорта. Максимальная концентрация активных веществ для ценителей.",
-                img: "panther_extra.jpg"
+                img: "Pictures/panther_extra.jpg"
             },
             {
                 id: "panther_cap_2",
@@ -1558,9 +1555,10 @@
                 minGrams: 50,
                 presets: [50, 100, 200],
                 category: "mushrooms",
-                badge: "⚡ Колпак 2-й с.",
+                badgeIcon: "sprig",
+                badge: "Колпак 2-й с.",
                 desc: "Крепкие колпаки 2-го сорта. Высокая природная активность и глубокая проработка тонуса.",
-                img: "panther_cap_2.jpg"
+                img: "Pictures/panther_cap_2.jpg"
             },
             {
                 id: "panther_1",
@@ -1570,9 +1568,10 @@
                 minGrams: 50,
                 presets: [50, 100, 200],
                 category: "mushrooms",
-                badge: "🍄 1-й сорт",
+                badgeIcon: "mushroom",
+                badge: "1-й сорт",
                 desc: "Цельные раскрытые шляпки 1-го сорта бережной низкотемпературной сушки из сибирской тайги.",
-                img: "panther_1.jpg"
+                img: "Pictures/panther_1.jpg"
             },
             {
                 id: "panther_second",
@@ -1582,9 +1581,10 @@
                 minGrams: 50,
                 presets: [50, 100, 200],
                 category: "mushrooms",
-                badge: "🌲 Доступно",
+                badgeIcon: "pine",
+                badge: "Доступно",
                 desc: "Высокая природная активность. Допускаются легкие изломы шляпок без потери силы.",
-                img: "panther_second.jpg"
+                img: "Pictures/panther_second.jpg"
             },
             {
                 id: "chanterelle_1",
@@ -1594,9 +1594,10 @@
                 minGrams: 1000,
                 presets: [1000, 2000, 5000],
                 category: "mushrooms",
-                badge: "🧡 Свежий сбор",
+                badgeIcon: "sprig",
+                badge: "Свежий сбор",
                 desc: "Отборная крупная таежная лисичка 1-го сорта. Природный источник полисахаридов и чистоты организма.",
-                img: "chanterelle_1.jpg"
+                img: "Pictures/chanterelle_1.jpg"
             },
             {
                 id: "chanterelle_2",
@@ -1606,9 +1607,10 @@
                 minGrams: 1000,
                 presets: [1000, 2000, 5000],
                 category: "mushrooms",
-                badge: "🍄 Таежная",
+                badgeIcon: "mushroom",
+                badge: "Таежная",
                 desc: "Свежая сибирская лисичка 2-го сорта. Натуральный лесной дар по выгодной цене за килограмм.",
-                img: "chanterelle_2.jpg"
+                img: "Pictures/chanterelle_2.jpg"
             },
             {
                 id: "gaba_tea",
@@ -1618,9 +1620,10 @@
                 minGrams: 50,
                 presets: [50, 100, 200],
                 category: "tea",
-                badge: "🍷 Рубин",
+                badgeIcon: "tea",
+                badge: "Рубин",
                 desc: "Глубокий бархатный вкус с ягодно-медовыми нотами. Высокое содержание ГАМК, снятие стресса и ясность ума.",
-                img: "gaba_tea.jpg"
+                img: "Pictures/gaba_tea.jpg"
             },
             {
                 id: "gaba_topaz",
@@ -1630,9 +1633,10 @@
                 minGrams: 50,
                 presets: [50, 100, 200],
                 category: "tea",
-                badge: "✨ Топаз",
+                badgeIcon: "gem",
+                badge: "Топаз",
                 desc: "Мягкий золотистый настой с цветочно-карамельным ароматом. Расслабление без сонливости и чистый фокус.",
-                img: "gaba_topaz.jpg"
+                img: "Pictures/gaba_topaz.jpg"
             },
             {
                 id: "gaba_diamond",
@@ -1642,9 +1646,10 @@
                 minGrams: 50,
                 presets: [50, 100, 200],
                 category: "tea",
-                badge: "💎 Бриллиант",
+                badgeIcon: "gem",
+                badge: "Бриллиант",
                 desc: "Премиальный сорт ферментированного ГАБА-чая. Гармонизирует нервную систему и повышает продуктивность.",
-                img: "gaba_diamond.jpg"
+                img: "Pictures/gaba_diamond.jpg"
             },
             {
                 id: "puer_tea",
@@ -1654,9 +1659,10 @@
                 minGrams: 50,
                 presets: [50, 100, 357],
                 category: "tea",
-                badge: "👑 Бодрость",
+                badgeIcon: "gem",
+                badge: "Бодрость",
                 desc: "Выдержанный Шу Пуэр с густым древесно-ореховым вкусом. Мощная ровная энергия вместо кофе и тонус ЖКТ.",
-                img: "puer_tea.jpg"
+                img: "Pictures/puer_tea.jpg"
             },
             {
                 id: "puer_xiatuo",
@@ -1666,9 +1672,10 @@
                 minGrams: 50,
                 presets: [50, 100, 250],
                 category: "tea",
-                badge: "⚡ Порционный",
+                badgeIcon: "sprig",
+                badge: "Порционный",
                 desc: "Прессованный порционный пуэр в удобных гнездах. Быстрое заваривание, насыщенный настой и заряд бодрости.",
-                img: "puer_xiatuo.jpg"
+                img: "Pictures/puer_xiatuo.jpg"
             },
             {
                 id: "lion_mane_1kg",
@@ -1678,9 +1685,10 @@
                 minGrams: 100,
                 presets: [100, 250, 500],
                 category: "herbs",
-                badge: "🧠 От 100 г",
+                badgeIcon: "herbs",
+                badge: "От 100 г",
                 desc: "Российский мицелий высшего качества. Природный ноотроп для памяти, высокой концентрации внимания, нейрогенеза и ясности ума.",
-                img: "lion_mane_1kg.jpg"
+                img: "Pictures/lion_mane_1kg.jpg"
             },
             {
                 id: "lion_mane",
@@ -1690,9 +1698,10 @@
                 minGrams: 10000,
                 presets: [10000, 20000, 50000],
                 category: "herbs",
-                badge: "📦 Опт от 10 кг",
+                badgeIcon: "package",
+                badge: "Опт от 10 кг",
                 desc: "Оптовая партия российского активного мицелия Ежовика Гребенчатого по специальной цене (от 10 кг).",
-                img: "lion_mane.jpg"
+                img: "Pictures/lion_mane.jpg"
             },
             {
                 id: "taiga_herbs",
@@ -1702,9 +1711,10 @@
                 minGrams: 50,
                 presets: [50, 100, 250],
                 category: "herbs",
-                badge: "🌿 Алтай и Сибирь",
+                badgeIcon: "sprig",
+                badge: "Алтай и Сибирь",
                 desc: "Экологически чистые дикоросы Сибири и Алтая для мягкого очищения и природной защиты организма.",
-                img: "taiga_herbs.jpg"
+                img: "Pictures/taiga_herbs.jpg"
             }
         ];
 
@@ -1746,17 +1756,18 @@
 
                 card.onclick = (function(cardEl) {
                     return function(e) {
-                        if (e.target.tagName === "BUTTON" || e.target.tagName === "INPUT") return;
-                        cardEl.classList.toggle("expanded");
+                        if (e.target.closest("button, input, .gram-picker")) return;
+                        var expanded = cardEl.classList.toggle("expanded");
+                        cardEl.querySelector(".card-title").setAttribute("aria-expanded", String(expanded));
                     };
                 })(card);
 
                 var actionBtnHtml = "";
                 if (savedGrams > 0 && !isEditing) {
                     var itemSum = calcItemPrice(item, savedGrams);
-                    actionBtnHtml = '<button type="button" class="selected-badge-btn" onclick="openGramPicker(\'' + item.id + '\')">✓ ' + formatWeightLabel(savedGrams) + ' • ' + itemSum.toLocaleString("ru-RU") + ' ₽</button>';
+                    actionBtnHtml = '<button type="button" class="selected-badge-btn" onclick="openGramPicker(\'' + item.id + '\')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#check"></use></svg> ' + formatWeightLabel(savedGrams) + ' • ' + itemSum.toLocaleString("ru-RU") + ' ₽</button>';
                 } else if (!isEditing) {
-                    actionBtnHtml = '<button type="button" class="add-btn" onclick="openGramPicker(\'' + item.id + '\')">⚖️ Выбрать вес</button>';
+                    actionBtnHtml = '<button type="button" class="add-btn" onclick="openGramPicker(\'' + item.id + '\')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#scale"></use></svg> Выбрать вес</button>';
                 }
 
                 var pickerHtml = "";
@@ -1775,12 +1786,12 @@
                             '<div class="gram-picker-label">Вес в граммах (мин. ' + formatWeightLabel(item.minGrams) + '):</div>' +
                             '<div class="preset-row">' + presetsHtml + '</div>' +
                             '<div class="gram-input-row">' +
-                                '<input type="number" id="input_' + item.id + '" class="gram-input" value="' + defaultGrams + '" min="' + item.minGrams + '" max="' + CART_MAX_GRAMS + '" step="' + stepVal + '" oninput="liveRecalc(\'' + item.id + '\')">' +
+                                '<input type="number" id="input_' + item.id + '" aria-label="Вес в граммах" class="gram-input" value="' + defaultGrams + '" min="' + item.minGrams + '" max="' + CART_MAX_GRAMS + '" step="' + stepVal + '" oninput="liveRecalc(\'' + item.id + '\')">' +
                                 '<span class="gram-unit">г</span>' +
                             '</div>' +
                             '<div id="preview_' + item.id + '" class="gram-calc-preview">Сумма: ' + previewPrice.toLocaleString("ru-RU") + ' ₽</div>' +
                             '<div class="gram-actions">' +
-                                (savedGrams > 0 ? '<button type="button" class="gram-remove-btn" onclick="removeItem(\'' + item.id + '\')">✕</button>' : '') +
+                                (savedGrams > 0 ? '<button type="button" aria-label="Удалить из корзины" class="gram-remove-btn" onclick="removeItem(\'' + item.id + '\')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#trash"></use></svg></button>' : '') +
                                 '<button type="button" class="gram-done-btn" onclick="confirmGrams(\'' + item.id + '\')">' + (savedGrams ? "Сохранить вес" : "В корзину") + '</button>' +
                             '</div>' +
                         '</div>';
@@ -1789,13 +1800,13 @@
                 var weightLabel = formatWeightLabel(item.baseGrams);
 
                 card.innerHTML =
-                    '<div class="card-badge">' + item.badge + '</div>' +
+                    '<div class="card-badge">' + forestIcon(item.badgeIcon) + item.badge + '</div>' +
                     '<img class="card-bg-img" src="' + item.img + '" alt="' + item.title + '" loading="lazy">' +
                     '<div class="card-gradient-overlay"></div>' +
                     '<div class="card-drawer">' +
                         '<div class="drawer-header">' +
                             '<div class="title-block">' +
-                                '<div class="card-title">' + item.title + '</div>' +
+                                '<button type="button" class="card-title" aria-expanded="false">' + item.title + '</button>' +
                                 '<div class="card-mini-price"><span>' + item.basePrice.toLocaleString("ru-RU") + ' ₽</span> / ' + weightLabel + '</div>' +
                             '</div>' +
                             actionBtnHtml +
@@ -1807,6 +1818,10 @@
                         '</div>' +
                     '</div>';
 
+                card.querySelector(".card-title").onclick = function() {
+                    var expanded = this.closest(".card").classList.toggle("expanded");
+                    this.setAttribute("aria-expanded", String(expanded));
+                };
                 grid.appendChild(card);
             }
             updateBottomBar();
@@ -1885,8 +1900,10 @@
             var buttons = document.querySelectorAll(".tab-btn");
             for (var i = 0; i < buttons.length; i++) {
                 buttons[i].classList.remove("active");
+                buttons[i].setAttribute("aria-pressed", "false");
             }
             btnElement.classList.add("active");
+            btnElement.setAttribute("aria-pressed", "true");
             renderCatalog();
         }
 
@@ -1894,7 +1911,7 @@
             promoApplied = !promoApplied;
             var btn = document.getElementById("promoBtn");
             if (promoApplied) {
-                btn.textContent = "✓ FOREST10 (-10%)";
+                btn.innerHTML = forestIcon("check") + " FOREST10 (−10%)";
                 btn.classList.add("applied");
             } else {
                 btn.textContent = "Применить";
@@ -1966,9 +1983,9 @@
             var finalPay = totals.goodsSum + deliveryCost;
             var box = document.getElementById("modalSummaryBox");
             box.innerHTML =
-                "🛍 Товары" + (promoApplied ? " (со скидкой 10%)" : "") + ": <b>" + totals.goodsSum.toLocaleString("ru-RU") + " ₽</b><br>" +
-                "🚚 Доставка: <b>" + deliveryNote + "</b><br>" +
-                "💰 ИТОГО К ОПЛАТЕ: <b>" + finalPay.toLocaleString("ru-RU") + " ₽</b>";
+                forestIcon("basket") + " Товары" + (promoApplied ? " (со скидкой 10%)" : "") + ": <b>" + totals.goodsSum.toLocaleString("ru-RU") + " ₽</b><br>" +
+                forestIcon("delivery") + " Доставка: <b>" + deliveryNote + "</b><br>" +
+                forestIcon("credit") + " Итого к оплате: <b>" + finalPay.toLocaleString("ru-RU") + " ₽</b>";
         }
 
         function openAuthModal() {
@@ -1985,8 +2002,8 @@
         }
         function closeAuthModal() { document.getElementById("authModal").style.display = "none"; }
         function setAuthUi(user) {
-            document.getElementById("authOpenBtnLabel").textContent = user ? "Мой аккаунт" : "Войти / Мой аккаунт";
-            document.getElementById("authStatusLine").textContent = user ? "✓ Вы вошли в Forest Fair" : "";
+            document.getElementById("mastAccount").textContent = user ? "Мой аккаунт" : "Войти";
+            document.getElementById("authStatusLine").textContent = user ? "Вы вошли в Forest Fair" : "";
             setCartAccount(user);
         }
         var emailResendTimer = null;
@@ -2113,7 +2130,7 @@
             b.disabled=true; m.textContent="Подтверждаем вход на сервере.";
             try {
                 var user=await ForestFairAuth.loginTelegram(); setAuthUi(user);
-                m.textContent="✓ Вход выполнен."; b.style.display="none";
+                m.textContent="Вход выполнен."; b.style.display="none";
                 document.getElementById("authLogoutBtn").style.display="block";
                 if(window.ffPendingCheckout){window.ffPendingCheckout=false;closeAuthModal();openCheckoutModal();}
             } catch(e){m.textContent=e.message||"Не удалось выполнить вход.";}
@@ -2193,7 +2210,7 @@
                 window.ffAuthError = "";
                 setAuthUi(user);
                 if (document.getElementById("authModal").style.display === "flex") {
-                    authMessage.textContent = "✓ Вход через Telegram выполнен.";
+                    authMessage.textContent = "Вход через Telegram выполнен.";
                     loginButton.style.display = "none";
                     document.getElementById("authLogoutBtn").style.display = "block";
                 }

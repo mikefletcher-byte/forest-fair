@@ -181,6 +181,10 @@ function renderCartPanel() {
     const busy = !!cartTask || orderSubmitting || cartAccount === "restoring";
     const count = document.getElementById("cartBadge");
     count.textContent = lines.length;
+    for (const badge of document.querySelectorAll("[data-cart-count]")) {
+        if (badge.textContent !== String(lines.length)) badge.textContent = lines.length;
+        badge.parentElement.setAttribute("aria-label", "Корзина, позиций: " + lines.length);
+    }
     document.getElementById("cartOpenBtn").setAttribute("aria-label", "Корзина, позиций: " + lines.length);
     if (!dialog.hasAttribute("open")) return;
 
@@ -356,7 +360,7 @@ async function submitFinalOrder() {
     } finally {
         orderSubmitting = false;
         button.disabled = false;
-        button.textContent = "✓ Подтвердить заказ";
+        button.innerHTML = forestIcon("check") + " Подтвердить заказ";
         renderCartPanel();
     }
 }
