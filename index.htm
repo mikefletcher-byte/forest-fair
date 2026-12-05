@@ -168,8 +168,8 @@
         }
 
         @keyframes swayLeaf {
-            0% { transform: rotate(-10deg) scale(0.95); }
-            100% { transform: rotate(12deg) scale(1.08); }
+            0% { transform: scaleX(var(--leaf-mirror, 1)) rotate(-10deg) scale(0.95); }
+            100% { transform: scaleX(var(--leaf-mirror, 1)) rotate(12deg) scale(1.08); }
         }
 
         .header p {
@@ -997,7 +997,7 @@
     <main class="app-container">
         <div class="header">
             <div class="brand-badge"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#pine"></use></svg> Сибирская таёжная лавка • Томск <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#deer"></use></svg></div>
-            <div class="title-wrapper"><span class="title-leaf"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg></span><h1 class="animated-title">Forest Fair</h1></div>
+            <div class="title-wrapper"><span class="title-leaf"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg></span><h1 class="animated-title">Forest Fair</h1><span class="title-leaf title-leaf-mirror"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg></span></div>
             <p>Дикоросы, лесные грибы и премиальные чаи из сибирской тайги</p>
         </div>
 
