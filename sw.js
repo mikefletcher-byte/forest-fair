@@ -1,11 +1,12 @@
 // The generated page bundles its styles, UI script and icon sprite together.
-const CACHE = "forest-fair-storefront-v6";
+const CACHE = "forest-fair-storefront-v7";
 const shell = [
     "./index.html", "./auth-client.js?v=cart-1", "./cart-client.js?v=ui-2",
     "./manifest.json", "./icon-192.png", "./icon-512.png",
+    "./assets/web-chat.css", "./assets/web-chat.js",
     "./assets/forest-canopy.webp", "./assets/forest-mist.webp", "./assets/forest-sunbeams.webp",
     "./assets/icons/telegram.svg", "./assets/icons/vk.svg", "./assets/icons/ok.svg",
-    "./assets/icons/avito.svg"
+    "./assets/icons/avito.svg", "./assets/icons/forest.svg"
 ];
 const staticURLs = new Set(shell.map(path => new URL(path, self.registration.scope).href));
 
