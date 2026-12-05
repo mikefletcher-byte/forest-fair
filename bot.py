@@ -904,9 +904,10 @@ def format_order_core_text(data: dict, order_id: str = "") -> str:
     return "\n".join(core_lines)
 
 
-async def send_manager_alerts(bot: Bot, notification_text: str, reply_markup=None):
+async def send_manager_alerts(bot: Bot, notification_text: str, reply_markup=None) -> bool:
     manager_id = get_saved_id(MANAGER_CHAT_ID_FILE)
     admin_id = get_saved_id(ADMIN_CHAT_ID_FILE)
+    delivered = False
 
     if manager_id:
         try:
@@ -915,6 +916,7 @@ async def send_manager_alerts(bot: Bot, notification_text: str, reply_markup=Non
                 text=notification_text,
                 reply_markup=reply_markup,
             )
+            delivered = True
         except Exception as e:
             logging.warning("Не удалось отправить менеджеру (%s): %s", manager_id, e)
 
@@ -925,8 +927,10 @@ async def send_manager_alerts(bot: Bot, notification_text: str, reply_markup=Non
                 text=notification_text,
                 reply_markup=reply_markup,
             )
+            delivered = True
         except Exception as e:
             logging.warning("Не удалось отправить админу (%s): %s", admin_id, e)
+    return delivered
 
 
 async def send_photo_fast(message: Message, caption: str, reply_markup):
@@ -1999,7 +2003,7 @@ async def main():
         ok_config = OKConfig.from_env(os.environ)
         if ok_config is not None:
             async def notify_ok_manager(user_id, product_name):
-                await send_manager_alerts(
+                return await send_manager_alerts(
                     bot, f"Обращение в Одноклассниках по позиции «{escape(product_name)}».\n"
                     f"Покупатель: https://ok.ru/profile/{user_id}\n"
                     f"Ответьте в сообщениях группы https://ok.ru/group/{ok_config.group_id}",
