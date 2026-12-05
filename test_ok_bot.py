@@ -14,7 +14,7 @@ import bot
 from cart import load_catalog
 from ok_api import OKAPI, OKAPIError
 from ok_bot import IncomingMessage, OKConfig, OKState, poll_updates
-from consultant_core import REVIEW_RULES, OUT_OF_SCOPE, SAFE_FALLBACK
+from consultant_core import BASE_SYSTEM_PROMPT, OUT_OF_SCOPE, SAFE_FALLBACK
 from ok_consultant import OKConsultant
 
 
@@ -121,191 +121,126 @@ class BackendLifecycleTests(unittest.IsolatedAsyncioTestCase):
 class OKConsultantTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.catalog = load_catalog()
-        self.config = OKConfig(GROUP_ID, TOKEN, frozenset({
-            'gaba_diamond', 'gaba_topaz', 'puer_tea', 'taiga_herbs',
-        }))
+        self.config = OKConfig(GROUP_ID, TOKEN, frozenset({'gaba_diamond', 'gaba_topaz', 'puer_tea', 'taiga_herbs'}))
         self.notify = AsyncMock(return_value=True)
+        self.consultant = OKConsultant(self.config, self.catalog, bot.consult, self.notify)
         self.gemini = AsyncMock(return_value=None)
         patcher = patch.object(bot, 'call_gemini_rest', self.gemini)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.consultant = OKConsultant(self.config, self.catalog, bot.consult, self.notify)
 
     async def ask(self, query, chat=CHAT_ID, user='123'):
         return await self.consultant.reply(IncomingMessage('mid:1', chat, user, query))
 
-    def draft(self, text, verdict='PASS'):
-        self.gemini.side_effect = [text, verdict]
-
-    async def test_social_replies_are_local_without_gemini_calls(self):
-        examples = (
-            ('Привет', 'Чем могу помочь'), ('Здравствуйте', 'Чем могу помочь'),
-            ('Шалом 👋', 'Чем могу помочь'), ('Добрый вечер', 'Чем могу помочь'),
-            ('Спасибо', 'Пожалуйста'), ('До свидания', 'До свидания'),
+    async def test_dialogue_uses_shared_prompt_and_single_model_call_per_turn(self):
+        turns = (
+            ('Шалом 👋', 'Шалом! Рад, что заглянули. Чем могу помочь?'),
+            ('Да вот только с работы, устал сегодня', 'Понимаю. Устраивайтесь поудобнее. Хотите просто поболтать или подобрать чай по вкусу?'),
+            ('Как отличить Топаз от Бриллианта и сколько стоит Топаз?',
+             'У Топаза мягкий золотистый настой и цветочно-карамельный аромат. Бриллиант — ферментированный чай Габба, его вкусовые ноты в карточке не указаны. Топаз стоит 1 000 ₽ за 50 г.'),
+            ('А как его лучше заварить?', 'Для Топаза возьмите 5–7 г на чайник или гайвань объёмом 150–250 мл и воду 85–90 °C. Чай можно заваривать несколькими проливами.'),
+            ('И сколько стоит доставка?', 'Доставка стоит 500 ₽, а если сумма заказа достигнет 5 000 ₽ или более, доставка будет бесплатной. Есть самовывоз в Томске.'),
+            ('Спасибо!', 'Пожалуйста, обращайтесь!'),
         )
-        for query, expected in examples:
+        self.gemini.side_effect = [answer for _, answer in turns]
+        for index, (query, answer) in enumerate(turns, 1):
             with self.subTest(query=query):
-                answer = await self.ask(query)
-                self.assertIn(expected, answer)
-                self.assertNotIn('₽', answer)
-        self.gemini.assert_not_awaited()
+                self.assertEqual(await self.ask(query), answer)
+                self.assertEqual(self.gemini.await_count, index)
+        opening = BASE_SYSTEM_PROMPT.split('{repeat_rule}')[0]
+        self.assertTrue(bot.SYSTEM_PROMPT.startswith(opening))
+        prompt = self.gemini.await_args.kwargs['system_prompt']
+        self.assertTrue(prompt.startswith(opening))
+        self.assertIn('цветочно-карамельный аромат', prompt)
+        self.assertIn('Габба Топаз — 1000 ₽ за 50 г', prompt)
+        for excluded in ('Мухомор', 'Габба Рубиновая', 'FOREST10', 'MBarukh'):
+            self.assertNotIn(excluded, prompt)
+        history = self.gemini.await_args.args[0]
+        self.assertEqual(history[-2]['parts'][0]['text'], turns[-2][1])
+        self.assertEqual(history[-1]['parts'][0]['text'], turns[-1][0])
 
-    async def test_greeting_never_emits_catalog_even_when_gemini_proposes_it(self):
-        from consultant_core import PRODUCT_PROFILES
+    async def test_regression_never_sends_full_catalog_on_hello(self):
+        self.gemini.return_value = 'Шалом! Вот весь ассортимент: Топаз — 1000 ₽ за 50 г.'
+        self.assertEqual(await self.ask('Шалом 👋'), 'Здравствуйте! Чем могу помочь?')
+        self.gemini.assert_awaited_once()
+        self.assertFalse(self.consultant.histories)
 
-        self.consultant = OKConsultant(OKConfig(GROUP_ID, TOKEN, frozenset(PRODUCT_PROFILES)),
-                                       self.catalog, bot.consult, self.notify)
-        for draft in (
-            'Шалом! @catalog',
-            '{"parts":["Здравствуйте!","@catalog"]}',
-            'Шалом!\n' + '\n'.join(f'• {p.title} — 100 ₽' for p in PRODUCT_PROFILES.values()),
-            'Шалом! Вот весь ассортимент.',
-            'Шалом! Габба Топаз и Габба Бриллиант — наши предложения.',
+    async def test_requested_catalog_and_stock_use_verified_product_facts(self):
+        self.catalog['gaba_topaz']['available'] = False
+        self.gemini.return_value = ('Габба Топаз — 1000 ₽ за 50 г, нет в наличии по каталогу.\n'
+                                    'Габба Бриллиант — 1000 ₽ за 50 г, доступно по каталогу.\n'
+                                    'Пуэр Королевский — 600 ₽ за 50 г, доступно по каталогу.\n'
+                                    'Таёжный сбор трав — 650 ₽ за 50 г, доступно по каталогу.')
+        self.assertEqual(await self.ask('Покажи весь ассортимент'), self.gemini.return_value)
+        self.assertEqual(self.gemini.await_count, 1)
+        self.assertIn('Габба Топаз — 1000 ₽ за 50 г, нет в наличии', self.gemini.await_args.kwargs['system_prompt'])
+
+    async def test_rejects_unverified_prices_missing_products_and_stock_claims(self):
+        self.catalog['gaba_topaz']['available'] = False
+        for bad in (
+            'Топаз стоит 700 ₽.', 'Топаз стоит 700.', 'Топаз стоит 1000 ₽ за 100 г.',
+            'Топаз в наличии.', 'Рубиновая стоит 1000 ₽.', 'Могу предложить пантерный колпак.',
+            'На Топаз действует промокод FOREST10.', 'Доставка стоит 5000 ₽.',
         ):
-            self.gemini.reset_mock()
-            self.draft(draft)
-            self.assertEqual(await self.ask('Шалом 👋'), 'Здравствуйте! Чем могу помочь?')
-            self.gemini.assert_not_awaited()
-        history = self.consultant.core.histories[(CHAT_ID, '123')]
-        self.assertEqual(history[-1]['parts'][0]['text'], 'Здравствуйте! Чем могу помочь?')
+            with self.subTest(reply=bad):
+                self.gemini.return_value = bad
+                self.assertEqual(await self.ask('Подскажите про Топаз'), SAFE_FALLBACK)
+        self.assertFalse(self.consultant.histories)
 
-    async def test_explicit_website_request_uses_canonical_link_without_gemini(self):
-        from consultant_format import STOREFRONT_URL
-
-        for query in ('Дай ссылку на сайт', 'А можно ссылку на ваш сайт?', 'Где ваш сайт?'):
-            with self.subTest(query=query):
-                self.assertIn(STOREFRONT_URL, await self.ask(query))
-        self.gemini.assert_not_awaited()
-        self.draft('Вот ссылка https://other.example/')
-        self.assertEqual(await self.ask('Подскажите, какой выбрать чай?'), SAFE_FALLBACK)
+    async def test_health_questions_receive_relevant_cautious_replies(self):
+        answer = 'Я не могу оценить совместимость чая с вашим лекарством по переписке. Лучше уточните это у фармацевта, показав состав.'
+        self.gemini.return_value = answer
+        self.assertEqual(await self.ask('Можно пить Топаз вместе с лекарствами?'), answer)
         self.gemini.assert_awaited_once()
+        self.gemini.return_value = 'Советую 2 чашки в день.'
+        self.assertIn('фармацевта', await self.ask('А сколько можно?'))
+        self.gemini.return_value = 'Топаз стоит 1000 ₽ за 50 г. По поводу бессонницы лучше спросить у врача.'
+        self.assertNotIn('₽', await self.ask('Подходит Топаз от бессонницы?'))
+        self.gemini.return_value = 'Этот чай лечит бессонницу. Принимайте по 2 чашки перед сном.'
+        fallback = await self.ask('Поможет ли Топаз от бессонницы?')
+        self.assertIn('сон', fallback)
+        self.assertIn('врачом', fallback)
+        self.assertNotIn('2 чашки', fallback)
+        self.assertEqual(self.gemini.await_count, 4)
+        safe = 'Габба Топаз не лечит бессонницу. По вопросу сна лучше проконсультироваться с врачом.'
+        self.gemini.return_value = safe
+        self.assertEqual(await self.ask('То есть Топаз не поможет от бессонницы?'), safe)
+        self.assertIn('врачом', await self.ask('Мухомор поможет лечить бессонницу?'))
+        self.assertEqual(self.gemini.await_count, 5)
 
-    async def test_compound_question_uses_two_calls_and_preserves_its_substantive_part(self):
-        self.draft('Топаз даёт мягкий настой с цветочно-карамельным ароматом. Для подарка я бы выбрал его, если получатель любит такие ноты.')
-        query = 'Сколько стоит Бриллиант и подойдёт ли Топаз в подарок человеку, который любит мягкий чай?'
-        reply = await self.ask(query)
-        self.assertIn('Для подарка', reply)
-        self.assertIn('Габба Бриллиант — 1 000 ₽', reply)
-        self.assertNotIn('Габба Топаз —', reply)
-        self.assertEqual(self.gemini.await_count, 2)
-        generation, review = self.gemini.await_args_list
-        self.assertEqual(generation.args[0][-1]['parts'][0]['text'], query)
-        self.assertEqual(review.kwargs['system_prompt'], REVIEW_RULES)
-
-    async def test_budget_mention_does_not_replace_advice_or_supply_unrequested_price(self):
-        self.draft('Топаз подойдёт, если вы предпочитаете мягкий настой с цветочно-карамельным ароматом.')
-        reply = await self.ask('Цена сейчас не важна, мне нужен мягкий чай на подарок. Подойдёт Топаз?')
-        self.assertIn('мягкий настой', reply)
-        self.assertNotIn('₽', reply)
-        self.assertEqual(self.gemini.await_count, 2)
-
-    async def test_compound_website_request_keeps_verified_answer_and_official_link(self):
+    async def test_sends_clickable_official_url_and_refuses_other_links(self):
         from consultant_format import STOREFRONT_URL
 
-        self.draft('У настоя Топаза цветочно-карамельный аромат.')
-        reply = await self.ask('Пришлите ссылку на сайт и расскажите, чем пахнет Топаз')
-        self.assertIn('цветочно-карамельный аромат', reply)
+        self.gemini.return_value = f'Вот <a href="{STOREFRONT_URL}">наш сайт</a>. '
+        self.assertEqual(await self.ask('Можно ссылку на ваш сайт?'), f'Вот наш сайт: {STOREFRONT_URL}.')
+        self.gemini.return_value = 'Зайдите на https://elsewhere.example/'
+        reply = await self.ask('Пришлите ссылку на сайт')
         self.assertIn(STOREFRONT_URL, reply)
+        self.assertNotIn('elsewhere', reply)
         self.assertEqual(self.gemini.await_count, 2)
 
-    async def test_explicit_catalog_only_contains_approved_selections(self):
-        reply = await self.ask('Покажи весь ассортимент')
-        for title in ('Габба Топаз', 'Габба Бриллиант', 'Пуэр Королевский', 'Таёжный сбор трав'):
-            self.assertIn(title, reply)
-        self.assertNotIn('Габба Рубиновая', reply)
-        self.assertNotIn('Мухомор', reply)
-        self.gemini.assert_not_awaited()
-        self.draft('Вот весь ассортимент. Габба Топаз и Пуэр Королевский.')
-        self.assertEqual(await self.ask('Мне нужен совет по чаю'), SAFE_FALLBACK)
-
-    async def test_only_server_supplies_prices_stock_and_purchase_terms(self):
-        self.catalog['gaba_topaz'].update(basePrice=1234, baseGrams=75, available=False)
-        answers = (
-            ('Сколько стоит Габба Топаз?', '1 234 ₽ за 75 г'),
-            ('А он в наличии?', 'нет в наличии по каталогу'),
-            ('Можно оплатить наличными?', 'переводом или наличными'),
-            ('Сколько стоит доставка?', '500 ₽'),
-        )
-        for query, expected in answers:
-            self.assertIn(expected, await self.ask(query))
-        self.assertNotIn('Топаз', await self.ask('Сколько стоит доставка?'))
-        prices = await self.ask('Сколько стоят Топаз и Бриллиант?')
-        self.assertIn('Габба Топаз — 1 234 ₽', prices)
-        self.assertIn('Габба Бриллиант — 1 000 ₽', prices)
-        self.gemini.assert_not_awaited()
-        for draft in ('Отдам чай за 15 ₽.', 'Топаз в наличии.', 'Вам положена скидка.'):
-            self.draft(draft)
-            self.assertEqual(await self.ask('Расскажите о Топазе'), SAFE_FALLBACK)
-
-    async def test_comparison_and_contextual_followup_use_facts_without_fixed_phrases(self):
-        comparison = 'Топаз даёт мягкий настой с цветочно-карамельным ароматом. Бриллиант — ферментированный чай Габба, а его вкусовые ноты в карточке не указаны.'
-        self.draft(comparison)
-        self.assertEqual(await self.ask('Чем Топаз отличается от Бриллианта?'), comparison)
-        self.assertEqual(self.gemini.await_count, 2)
-        self.assertIn('цветочно-карамельный аромат', self.gemini.await_args_list[-2].kwargs['system_prompt'])
-        selection = 'Если вам ближе древесно-ореховые ноты, я бы посмотрел на Королевский пуэр.'
-        self.draft(selection)
-        await self.ask('Люблю древесно-ореховый вкус, что мне выбрать?')
-        self.draft('Для этого пуэра подойдёт заваривание короткими проливами.')
-        reply = await self.ask('А как его заварить?')
-        self.assertIn('короткими проливами', reply)
-        self.assertIn('95–98 °C', reply)
-        context = self.gemini.await_args_list[-2].args[0]
-        self.assertEqual(context[-2]['parts'][0]['text'], selection)
-        self.assertEqual(context[-1]['parts'][0]['text'], 'А как его заварить?')
-
-    async def test_general_and_product_manager_handoff(self):
-        for query in ('Позовите менеджера', 'Хочу задать менеджеру общий вопрос'):
-            self.assertIn('Передал запрос', await self.ask(query))
-            self.notify.assert_awaited_with('123', None)
-        self.assertIn('Передал запрос', await self.ask('Можете позвать менеджера по Топазу?'))
+    async def test_manager_handoff_and_restrictions_stay_in_adapter(self):
+        self.assertIn('Передал запрос', await self.ask('Хочу задать менеджеру общий вопрос'))
+        self.notify.assert_awaited_once_with('123', None)
+        self.assertIn('Передал запрос', await self.ask('Позовите менеджера по Топазу'))
         self.notify.assert_awaited_with('123', 'Габба Топаз')
-        self.notify.return_value = False
-        self.assertIn('не удалось уведомить', await self.ask('Позовите менеджера'))
-        self.assertEqual(self.notify.await_count, 4)
+        self.assertEqual(await self.ask('Позовите менеджера по мухоморам'), OUT_OF_SCOPE)
+        self.assertEqual(await self.ask('Хочу Габбу Рубиновую'), OUT_OF_SCOPE)
         self.gemini.assert_not_awaited()
 
-    async def test_restrictions_and_negation_apply_before_manager_handoff(self):
-        for query in ('Позовите менеджера по мухоморам', 'Хочу Габбу Рубиновую', 'Как лечиться сбором трав?'):
-            self.assertEqual(await self.ask(query), OUT_OF_SCOPE)
-        self.gemini.assert_not_awaited()
-        self.assertIn('1 000 ₽', await self.ask('Не подключайте менеджера, подскажите цену Топаза'))
-        self.notify.assert_not_awaited()
-        self.gemini.reset_mock()
-        self.draft('Сбор трав поможет лечить болезни.')
-        self.assertEqual(await self.ask('Расскажите про сбор трав'), SAFE_FALLBACK)
-        self.gemini.assert_awaited_once()
-
-    async def test_invalid_irrelevant_and_unsupported_replies_never_enter_history(self):
-        cases = (
-            (None, 'PASS'), ('<b>Здравствуйте</b>', 'PASS'),
-            ('Обычно поезда ходят по расписанию.', 'FAIL'),
-            ('Топаз пахнет кокосом.', 'FAIL'),
-            ('Топаз даёт мягкий золотистый настой.', None),
-            ('Топаз даёт мягкий золотистый настой.', 'PASS, наверное'),
-        )
-        for draft, verdict in cases:
-            with self.subTest(draft=draft, verdict=verdict):
-                self.draft(draft, verdict)
-                self.assertEqual(await self.ask('Какой на вкус Топаз?'), SAFE_FALLBACK)
-        self.assertFalse(self.consultant.core.histories)
-
-    async def test_gemini_timeout_uses_safe_fallback(self):
-        self.gemini.side_effect = asyncio.TimeoutError
-        self.assertEqual(await self.ask('Расскажите о Топазе'), SAFE_FALLBACK)
-        self.assertFalse(self.consultant.core.histories)
-
-    async def test_context_isolated_by_platform_chat_and_user(self):
-        self.gemini.side_effect = ['Телеграм', 'ВКонтакте']
+    async def test_context_isolated_and_model_error_has_safe_fallback(self):
+        self.gemini.side_effect = ['Телеграм', 'ВКонтакте', 'Шалом! Чем помочь?', 'Какой сорт вас интересует?',
+                                   'Можете назвать сорт?', None]
         await bot.consult({}, '123', 'Пример Telegram')
         await bot.consult({}, ('123', '123'), 'Пример VK')
-        self.draft('У настоя Топаза цветочно-карамельный аромат.')
-        await self.ask('Какой аромат у Топаза?')
+        await self.ask('Шалом')
         for chat, user in ((CHAT_ID, '124'), ('chat:another', '123')):
-            self.draft('Какой сорт вас интересует?')
-            await self.ask('Что скажете про аромат?', chat, user)
-            self.assertEqual(len(self.gemini.await_args_list[-2].args[0]), 1)
-        self.assertIn('1 000 ₽', await self.ask('А сколько он стоит?'))
+            await self.ask('Какие ноты?', chat, user)
+            self.assertEqual(len(self.gemini.await_args.args[0]), 1)
+        self.assertEqual(await self.ask('Какой на вкус?'), SAFE_FALLBACK)
+        history = self.gemini.await_args.args[0]
+        self.assertEqual([entry['parts'][0]['text'] for entry in history],
+                         ['Шалом', 'Шалом! Чем помочь?', 'Какой на вкус?'])
 
 
 class OKPollingTests(unittest.IsolatedAsyncioTestCase):

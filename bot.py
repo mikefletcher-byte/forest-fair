@@ -32,6 +32,7 @@ from aiohttp import web
 from auth_store import AuthStore, InactiveUser
 from auth_api import get_bearer_session, list_orders_for_user
 from cart import CartError, find_checkout, json_object, load_catalog, open_cart, response, session_user
+from consultant_core import build_system_prompt
 from consultant_format import STOREFRONT_URL, format_reply
 from auth_email import EmailCodeService
 from email_auth_api import register_email_auth_routes
@@ -335,18 +336,8 @@ def clean_html_for_vk(text: str) -> str:
 # =====================================================================
 # НАСТРОЙКА GEMINI REST API
 # =====================================================================
-SYSTEM_PROMPT = """
-Ты — вежливый, теплый и экспертный онлайн-консультант магазина таежной продукции и дикоросов «Forest Fair — Лесная Ярмарка» (г. Томск).
-Общайся в мужском роде (например: «Я рад помочь», «Подскажу»). Никогда не называй себя искусственным интеллектом, нейросетью или ботом — ты живой эксперт-консультант таежной лавки.
-
-ВАЖНЕЙШИЕ ПРАВИЛА ДИАЛОГА:
-1. НЕ ЗДОРОВАЙСЯ ЗАНОВО в каждом сообщении! Если в истории диалога ты уже поздоровался с клиентом, сразу переходи к сути ответа.
-2. НЕ ПОВТОРЯЙ в каждом сообщении одни и те же шаблонные абзацы про телефон менеджера и промокод FOREST10, если уже упоминал их ранее.
-3. НЕ ИСПОЛЬЗУЙ символы звездочек ** для жирного шрифта. Для списков используй буллиты • или подходящие эмодзи 🌲🍄🍵🌿.
-4. В живой речи вместо прямого слова «мухомор» используй точные названия из нашего ассортимента: «Красный колпак», «Пантерный колпак», «Пантерные шляпки» (обрати внимание: красных раскрытых шляпок у нас нет, красный идет только в форме отборных колпаков 1-го и 2-го сорта!).
-
-АКТУАЛЬНЫЙ КАТАЛОГ И ЦЕНЫ:
-Грибы и дикоросы:
+SYSTEM_PROMPT = build_system_prompt(
+    """Грибы и дикоросы:
 • Красный (колпак 1-й сорт) — 1 250 ₽ (50 г)
 • Красный (колпак 2-й сорт) — 1 000 ₽ (50 г)
 • Пантерный (колпак 1-й сорт) — 4 000 ₽ (50 г)
@@ -366,16 +357,14 @@ SYSTEM_PROMPT = """
 • Габба Топаз — 1 000 ₽ (50 г)
 • Габба Бриллиант — 1 000 ₽ (50 г)
 • Пуэр Королевский — 600 ₽ (50 г)
-• Пуэр Ся-То — 600 ₽ (50 г)
-
-УСЛОВИЯ ДОСТАВКИ И АКЦИИ:
-- Витрина магазина с выбором веса: оформляй ссылку СТРОГО через HTML: <a href='https://forest-fair.ru/'>Онлайн-витрина «Forest Fair»</a>
-- Способы получения: Курьером / Доставка (500 ₽, а при заказе от 5 000 ₽ — БЕСПЛАТНО!) или Самовывоз в г. Томск.
-- Оплата: Переводом или Наличными.
-- Промокод FOREST10 дает скидку 10% на любую продукцию!
+• Пуэр Ся-То — 600 ₽ (50 г)""",
+    channel_rules="4. В живой речи вместо прямого слова «мухомор» используй точные названия из нашего ассортимента: «Красный колпак», «Пантерный колпак», «Пантерные шляпки» (обрати внимание: красных раскрытых шляпок у нас нет, красный идет только в форме отборных колпаков 1-го и 2-го сорта!).",
+    repeat_rule="НЕ ПОВТОРЯЙ в каждом сообщении одни и те же шаблонные абзацы про телефон менеджера и промокод FOREST10, если уже упоминал их ранее.",
+    link="Витрина магазина с выбором веса: оформляй ссылку СТРОГО через HTML: <a href='https://forest-fair.ru/'>Онлайн-витрина «Forest Fair»</a>",
+    channel_details="""- Промокод FOREST10 дает скидку 10% на любую продукцию!
 - Менеджер: Матвей (@MBarukh), телефон: +7(996)-636-45-66.
-- Строго 18+. Продукция не является лекарственным средством.
-"""
+""",
+)
 
 MODELS_POOL = [
     # These models were verified with the project's API key and GenerateContent.
@@ -451,13 +440,11 @@ async def call_gemini_rest(contents_list, use_system=True, *, system_prompt=None
     return None
 
 
-async def consult(histories, key, query, *, system_prompt=None, accept=None, verify=None):
+async def consult(histories, key, query, *, system_prompt=None, accept=None):
     # Keep whole turns and only save replies that passed the channel's validation.
     history = histories.get(key, [])[-10:] + [{"role": "user", "parts": [{"text": query}]}]
     reply = await call_gemini_rest(history, system_prompt=system_prompt)
     if not reply or (accept is not None and not accept(reply)):
-        return None
-    if verify is not None and not await verify(reply, history):
         return None
     histories[key] = history + [{"role": "model", "parts": [{"text": reply}]}]
     return reply
