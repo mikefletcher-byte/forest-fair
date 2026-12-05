@@ -271,17 +271,20 @@ class OKPollingTests(unittest.IsolatedAsyncioTestCase):
                     return web.json_response({'marker': 'cursor-1', 'updates': [message, message, update(sender=f'user:{GROUP_ID}')]})
                 if poll_count == 3:
                     await block.wait()
+                    return web.json_response({'marker': 'cursor-1', 'updates': []})
                 if poll_count == 4:
                     self.assertEqual(request.query['marker'], 'cursor-1')
                     return web.json_response({'marker': 'cursor-2', 'updates': [message, second]})
+                # The next poll starts only after the cursor has been saved in
+                # the worker thread. Keep it pending until the test cancels.
+                restarted.set()
+                await block.wait()
                 return web.json_response({'marker': 'cursor-2', 'updates': []})
             self.assertEqual(request.path, f'/graph/{CHAT_ID}/messages')
             self.assertEqual(body, {'recipient': {'chat_id': CHAT_ID}, 'message': {'text': 'Тестовый ответ'}})
             if not sent.is_set():
                 sent.set()
                 return web.json_response({'error_code': 11}, status=429, headers={'Retry-After': '20'})
-            if poll_count > 3:
-                restarted.set()
             return web.json_response({'success': True, 'mid': 'mid:answer'})
 
         app = web.Application()
@@ -314,6 +317,7 @@ class OKPollingTests(unittest.IsolatedAsyncioTestCase):
                             await task
                         block.set()
                     self.assertEqual(state.load(), 'cursor-1')
+                    block.clear()
                     task = asyncio.create_task(poll_updates(api, CONFIG, OKState(path, GROUP_ID), consultant))
                     try:
                         await asyncio.wait_for(restarted.wait(), 3)
@@ -321,6 +325,7 @@ class OKPollingTests(unittest.IsolatedAsyncioTestCase):
                         task.cancel()
                         with self.assertRaises(asyncio.CancelledError):
                             await task
+                        block.set()
         self.assertEqual(consultant.reply.await_count, 2)
         self.assertEqual(sum(path.endswith('/messages') for path, _, _ in requests), 3)
         self.assertIn(1, pauses)
