@@ -1192,8 +1192,8 @@
             <div class="form-group">
                 <span class="form-label">Способ получения:</span>
                 <div class="radio-row">
-                    <button type="button" id="delivCourier" class="radio-btn active" onclick="setDeliveryMethod('courier')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#delivery"></use></svg> Курьер / Доставка</button>
-                    <button type="button" id="delivPickup" class="radio-btn" onclick="setDeliveryMethod('pickup')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#pine"></use></svg> Самовывоз (Томск)</button>
+                    <button type="button" id="delivCourier" aria-pressed="true" class="radio-btn active" onclick="setDeliveryMethod('courier')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#delivery"></use></svg> Курьер / Доставка</button>
+                    <button type="button" id="delivPickup" aria-pressed="false" class="radio-btn" onclick="setDeliveryMethod('pickup')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#pine"></use></svg> Самовывоз (Томск)</button>
                 </div>
             </div>
 
@@ -1222,8 +1222,8 @@
             <div class="form-group">
                 <span class="form-label">Как вам удобно оплатить:</span>
                 <div class="radio-row">
-                    <button type="button" id="payTransfer" class="radio-btn active" onclick="setPaymentMethod('Переводом')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#credit"></use></svg> Переводом</button>
-                    <button type="button" id="payCash" class="radio-btn" onclick="setPaymentMethod('Наличными')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#credit"></use></svg> Наличными</button>
+                    <button type="button" id="payTransfer" aria-pressed="true" class="radio-btn active" onclick="setPaymentMethod('Переводом')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#credit"></use></svg> Переводом</button>
+                    <button type="button" id="payCash" aria-pressed="false" class="radio-btn" onclick="setPaymentMethod('Наличными')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#credit"></use></svg> Наличными</button>
                 </div>
             </div>
 
@@ -1806,7 +1806,7 @@
                     '<div class="card-drawer">' +
                         '<div class="drawer-header">' +
                             '<div class="title-block">' +
-                                '<button type="button" class="card-title" aria-expanded="false">' + item.title + '</button>' +
+                                '<button type="button" class="card-title" aria-expanded="' + String(isEditing) + '">' + item.title + '</button>' +
                                 '<div class="card-mini-price"><span>' + item.basePrice.toLocaleString("ru-RU") + ' ₽</span> / ' + weightLabel + '</div>' +
                             '</div>' +
                             actionBtnHtml +
@@ -1954,7 +1954,9 @@
         function setDeliveryMethod(method) {
             selectedDeliveryMethod = method;
             document.getElementById("delivCourier").className = "radio-btn" + (method === "courier" ? " active" : "");
+            document.getElementById("delivCourier").setAttribute("aria-pressed", String(method === "courier"));
             document.getElementById("delivPickup").className = "radio-btn" + (method === "pickup" ? " active" : "");
+            document.getElementById("delivPickup").setAttribute("aria-pressed", String(method === "pickup"));
             document.getElementById("addressFieldsBlock").style.display = (method === "courier") ? "block" : "none";
             updateModalSummary();
         }
@@ -1962,7 +1964,9 @@
         function setPaymentMethod(method) {
             selectedPaymentMethod = method;
             document.getElementById("payTransfer").className = "radio-btn" + (method === "Переводом" ? " active" : "");
+            document.getElementById("payTransfer").setAttribute("aria-pressed", String(method === "Переводом"));
             document.getElementById("payCash").className = "radio-btn" + (method === "Наличными" ? " active" : "");
+            document.getElementById("payCash").setAttribute("aria-pressed", String(method === "Наличными"));
         }
 
         function updateModalSummary() {

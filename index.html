@@ -1035,6 +1035,8 @@
 }
 body { background: radial-gradient(ellipse at 75% 3%, #1a2c20, transparent 38%), #0b1711; color: var(--cream); padding-bottom: 28px; }
 body::before { display: none; }
+.bg-branch-left,.bg-branch-right { opacity: .1; }
+.bg-deer,.bg-fox { opacity: .055; }
 body, button, input { font-family: "Segoe UI", Arial, sans-serif; }
 button, a { touch-action: manipulation; }
 button { cursor: pointer; }
@@ -1055,14 +1057,18 @@ button { cursor: pointer; }
 .mast-links a,.masthead button { min-height: 44px; padding: 0 4px; font-size: 14px; }
 .mast-links a:hover,.masthead button:hover { color: #ffe2a1; }
 .mast-tools { border-left: 1px solid #665d40; padding-left: 20px; gap: 14px; }
+[data-cart-count].count-updated { animation: countArrival .28s ease-out; }
+@keyframes countArrival { 50% { transform: scale(1.2); } }
 [data-cart-count] { background: #e8ba66; color: #1b2418; border-radius: 99px; min-width: 20px; padding: 1px 5px; text-align: center; font: 700 12px/18px "Segoe UI",sans-serif; }
 .masthead .mobile-menu,.mobile-dock,.contact-fab { display: none; }
 .header { isolation: isolate; text-align: left; padding: 36px 0 16px; }
 .header::before {
     content: ""; z-index: -1; position: absolute; inset: 0 calc(-1 * var(--edge)) -54px 27%; pointer-events: none;
-    background: linear-gradient(90deg,#102017 8%,#102017ed 28%,transparent 58%,transparent 85%,#14241a 100%),linear-gradient(0deg,#102016,transparent 23%),url("./assets/taiga.webp") right 49% / 77% auto no-repeat;
-    -webkit-mask-image: linear-gradient(90deg,transparent 0%,#000 29%,#000 86%,transparent 100%);
-    mask-image: linear-gradient(90deg,transparent 0%,#000 29%,#000 86%,transparent 100%);
+    background: linear-gradient(90deg,#102017 8%,#102017ed 28%,transparent 58%,transparent 85%,#14241a 100%),linear-gradient(0deg,#101e15,transparent 29%),url("./assets/taiga.webp") right 49% / 77% auto no-repeat;
+    -webkit-mask-image: linear-gradient(90deg,transparent 0%,#000 29%,#000 86%,transparent 100%),linear-gradient(0deg,transparent,#000 22%);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+    mask-image: linear-gradient(90deg,transparent 0%,#000 29%,#000 86%,transparent 100%),linear-gradient(0deg,transparent,#000 22%);
 }
 .header::after { width: 186px; height: 1px; margin: 14px 0 0; background: linear-gradient(90deg,#9b8146,transparent); }
 .brand-badge { display: inline-flex; align-items: center; gap: 8px; padding: 4px 11px; margin: 0; background: #17271bec; color: #ebc575; border: 1px solid #8a7242; font-size: 10px; letter-spacing: 1.4px; line-height: 1.4; box-shadow: none; }
@@ -1098,7 +1104,8 @@ button { cursor: pointer; }
 .card.expanded .card-drawer,.card.editing .card-drawer { background: #0d1e15f5; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 .card.editing { min-height: 350px; }
 .card.editing .card-badge,.card.expanded .card-badge { z-index: 2; }
-.card:is(.expanded,.editing) .drawer-details { max-height: none; opacity: 1; }
+.card.expanded .drawer-details { max-height: 280px; opacity: 1; }
+.card.editing .drawer-details { max-height: none; opacity: 1; }
 .card-title { border: 0; display: block; text-align: left; padding: 0; color: var(--cream); background: transparent; -webkit-text-fill-color: currentColor; filter: none; font: bold clamp(16px,1.3vw,22px)/1.12 Georgia,serif; letter-spacing: 0; }
 .card-title { min-height: 44px; }
 .card-title:focus-visible { outline-offset: 1px; }
@@ -1135,6 +1142,10 @@ button { cursor: pointer; }
 .modal-box,.cart-dialog .modal-box { color: var(--cream); background: linear-gradient(145deg,#203325,#102118 85%); border: 1px solid #8e7849; border-radius: 20px; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; animation: panelArrival .18s ease-out; }
 @keyframes panelArrival { from { opacity: .3; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 .modal-title { color: var(--cream); font-family: Georgia,serif; }
+.form-input::placeholder { color: #b7ad9c; opacity: 1; }
+.cart-heading .cart-text-btn,.gram-remove-btn { min-width: 44px; }
+.avito-mark { padding: 2px; background: #fff; border-radius: 4px; object-fit: contain; }
+.masthead :focus-visible,.auth-provider-btn:focus-visible { outline-offset: 2px; }
 .modal-title .ff-icon { margin-right: 4px; }.modal-box button .ff-icon { width: 18px; height: 18px; }
 .auth-provider-btn { background: #203d2c; border-color: #68815c; }
 .form-label { display: block; }.form-input { min-width: 0; }
@@ -1167,13 +1178,13 @@ body.keyboard-open .mobile-dock,body.keyboard-open .contact-fab { visibility: hi
     .mast-tools { gap: 7px; padding-left: 8px; border: none; }.mast-tools button { min-width: 44px; gap: 3px; }
     .masthead .mobile-menu { display: inline-flex; }.mast-tools .ff-icon { width: 24px; height: 24px; }
     .header { padding: 23px 0 12px; text-align: center; }
-    .header::before { inset: 0 -14px -24px; background-position: center,center,70% 8%; background-size: auto,auto,cover; opacity: .13; -webkit-mask-image: linear-gradient(0deg,transparent,#000 35%,#000 72%,transparent); mask-image: linear-gradient(0deg,transparent,#000 35%,#000 72%,transparent); }
+    .header::before { inset: 0 -14px -24px; background-position: center,center,70% 8%; background-size: auto,auto,cover; -webkit-mask-composite: source-over; mask-composite: add; opacity: .13; -webkit-mask-image: linear-gradient(0deg,transparent,#000 35%,#000 72%,transparent); mask-image: linear-gradient(0deg,transparent,#000 35%,#000 72%,transparent); }
     .brand-badge { font-size: 9px; letter-spacing: 1px; }
     .title-wrapper { justify-content: center; margin: 9px 0 4px; gap: 8px; }
     .animated-title { font-size: clamp(43px,11.5vw,65px); letter-spacing: -.8px; }.title-leaf .ff-icon { width: 29px; height: 29px; }
     .header p { max-width: 390px; margin: auto; font-size: clamp(16px,4.3vw,21px); }
     .header::after { width: 110px; margin: 10px auto 0; background: linear-gradient(90deg,transparent,#aa8e52,transparent); }
-    .tabs-wrapper { top: 3px; }.tabs { width: 100%; justify-content: flex-start; }.tab-btn { flex: 1 0 auto; padding: 4px 10px; gap: 4px; font-size: 12px; }.tab-btn .ff-icon { width: 17px; height: 17px; }
+    .tabs-wrapper { top: 3px; }.tabs { width: 100%; justify-content: flex-start; }.tab-btn { flex: 1 0 auto; padding: 4px 6px; gap: 4px; font-size: 12px; }.tab-btn .ff-icon { width: 16px; height: 16px; }
     .top-actions-bar { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 12px 0 14px; }
     .top-actions-bar button { min-height: 54px; padding: 7px 10px; justify-content: flex-start; gap: 9px; border-color: #867447; font-size: 13px; text-align: left; }.top-actions-bar .ff-icon { width: 24px; height: 24px; }
     .catalog { grid-template-columns: minmax(0,1fr); gap: 14px; }
@@ -1408,8 +1419,8 @@ body.keyboard-open .mobile-dock,body.keyboard-open .contact-fab { visibility: hi
             <div class="form-group">
                 <span class="form-label">Способ получения:</span>
                 <div class="radio-row">
-                    <button type="button" id="delivCourier" class="radio-btn active" onclick="setDeliveryMethod('courier')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#delivery"></use></svg> Курьер / Доставка</button>
-                    <button type="button" id="delivPickup" class="radio-btn" onclick="setDeliveryMethod('pickup')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#pine"></use></svg> Самовывоз (Томск)</button>
+                    <button type="button" id="delivCourier" aria-pressed="true" class="radio-btn active" onclick="setDeliveryMethod('courier')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#delivery"></use></svg> Курьер / Доставка</button>
+                    <button type="button" id="delivPickup" aria-pressed="false" class="radio-btn" onclick="setDeliveryMethod('pickup')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#pine"></use></svg> Самовывоз (Томск)</button>
                 </div>
             </div>
 
@@ -1438,8 +1449,8 @@ body.keyboard-open .mobile-dock,body.keyboard-open .contact-fab { visibility: hi
             <div class="form-group">
                 <span class="form-label">Как вам удобно оплатить:</span>
                 <div class="radio-row">
-                    <button type="button" id="payTransfer" class="radio-btn active" onclick="setPaymentMethod('Переводом')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#credit"></use></svg> Переводом</button>
-                    <button type="button" id="payCash" class="radio-btn" onclick="setPaymentMethod('Наличными')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#credit"></use></svg> Наличными</button>
+                    <button type="button" id="payTransfer" aria-pressed="true" class="radio-btn active" onclick="setPaymentMethod('Переводом')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#credit"></use></svg> Переводом</button>
+                    <button type="button" id="payCash" aria-pressed="false" class="radio-btn" onclick="setPaymentMethod('Наличными')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="#credit"></use></svg> Наличными</button>
                 </div>
             </div>
 
@@ -1544,7 +1555,7 @@ function closeContactSheet() {
         link.dataset.short = "Авито";
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        link.innerHTML = '<img src="./assets/icons/avito.svg" alt="" class="ff-icon brand-icon"><span>Авито<small class="contact-sub">Объявления Forest Fair</small></span>';
+        link.innerHTML = '<img src="./assets/icons/avito.svg" alt="" class="ff-icon brand-icon avito-mark"><span>Авито<small class="contact-sub">Объявления Forest Fair</small></span>';
         grid.append(link);
     }
     const rail = document.querySelector(".contact-rail");
@@ -1616,7 +1627,11 @@ function closeContactSheet() {
             if (next && !activeModal) opener = document.activeElement;
             activeModal = next;
             document.body.classList.toggle("overlay-open", !!next);
-            if (next && next !== dialog) controls(next)[0]?.focus({preventScroll: true});
+            if (next && next !== dialog) {
+                const title = next.querySelector(".modal-title");
+                title.tabIndex = -1;
+                title.focus({preventScroll: true});
+            }
             if (!next && opener && opener.isConnected) opener.focus({preventScroll: true});
         }
         updateDock();
@@ -1640,7 +1655,7 @@ function closeContactSheet() {
         if (event.key !== "Tab") return;
         const elements = controls(activeModal);
         const first = elements[0], last = elements[elements.length - 1];
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        if (event.shiftKey && (document.activeElement === first || !elements.includes(document.activeElement))) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
     let pending = false;
@@ -2170,7 +2185,7 @@ function closeContactSheet() {
                     '<div class="card-drawer">' +
                         '<div class="drawer-header">' +
                             '<div class="title-block">' +
-                                '<button type="button" class="card-title" aria-expanded="false">' + item.title + '</button>' +
+                                '<button type="button" class="card-title" aria-expanded="' + String(isEditing) + '">' + item.title + '</button>' +
                                 '<div class="card-mini-price"><span>' + item.basePrice.toLocaleString("ru-RU") + ' ₽</span> / ' + weightLabel + '</div>' +
                             '</div>' +
                             actionBtnHtml +
@@ -2318,7 +2333,9 @@ function closeContactSheet() {
         function setDeliveryMethod(method) {
             selectedDeliveryMethod = method;
             document.getElementById("delivCourier").className = "radio-btn" + (method === "courier" ? " active" : "");
+            document.getElementById("delivCourier").setAttribute("aria-pressed", String(method === "courier"));
             document.getElementById("delivPickup").className = "radio-btn" + (method === "pickup" ? " active" : "");
+            document.getElementById("delivPickup").setAttribute("aria-pressed", String(method === "pickup"));
             document.getElementById("addressFieldsBlock").style.display = (method === "courier") ? "block" : "none";
             updateModalSummary();
         }
@@ -2326,7 +2343,9 @@ function closeContactSheet() {
         function setPaymentMethod(method) {
             selectedPaymentMethod = method;
             document.getElementById("payTransfer").className = "radio-btn" + (method === "Переводом" ? " active" : "");
+            document.getElementById("payTransfer").setAttribute("aria-pressed", String(method === "Переводом"));
             document.getElementById("payCash").className = "radio-btn" + (method === "Наличными" ? " active" : "");
+            document.getElementById("payCash").setAttribute("aria-pressed", String(method === "Наличными"));
         }
 
         function updateModalSummary() {

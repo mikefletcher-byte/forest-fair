@@ -182,7 +182,11 @@ function renderCartPanel() {
     const count = document.getElementById("cartBadge");
     count.textContent = lines.length;
     for (const badge of document.querySelectorAll("[data-cart-count]")) {
-        if (badge.textContent !== String(lines.length)) badge.textContent = lines.length;
+        if (badge.textContent !== String(lines.length)) {
+            badge.textContent = lines.length;
+            badge.classList.add("count-updated");
+            badge.addEventListener("animationend", () => badge.classList.remove("count-updated"), {once: true});
+        }
         badge.parentElement.setAttribute("aria-label", "Корзина, позиций: " + lines.length);
     }
     document.getElementById("cartOpenBtn").setAttribute("aria-label", "Корзина, позиций: " + lines.length);

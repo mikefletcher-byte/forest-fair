@@ -32,7 +32,7 @@ function closeContactSheet() {
         link.dataset.short = "Авито";
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        link.innerHTML = '<img src="./assets/icons/avito.svg" alt="" class="ff-icon brand-icon"><span>Авито<small class="contact-sub">Объявления Forest Fair</small></span>';
+        link.innerHTML = '<img src="./assets/icons/avito.svg" alt="" class="ff-icon brand-icon avito-mark"><span>Авито<small class="contact-sub">Объявления Forest Fair</small></span>';
         grid.append(link);
     }
     const rail = document.querySelector(".contact-rail");
@@ -104,7 +104,11 @@ function closeContactSheet() {
             if (next && !activeModal) opener = document.activeElement;
             activeModal = next;
             document.body.classList.toggle("overlay-open", !!next);
-            if (next && next !== dialog) controls(next)[0]?.focus({preventScroll: true});
+            if (next && next !== dialog) {
+                const title = next.querySelector(".modal-title");
+                title.tabIndex = -1;
+                title.focus({preventScroll: true});
+            }
             if (!next && opener && opener.isConnected) opener.focus({preventScroll: true});
         }
         updateDock();
@@ -128,7 +132,7 @@ function closeContactSheet() {
         if (event.key !== "Tab") return;
         const elements = controls(activeModal);
         const first = elements[0], last = elements[elements.length - 1];
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        if (event.shiftKey && (document.activeElement === first || !elements.includes(document.activeElement))) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
     let pending = false;
