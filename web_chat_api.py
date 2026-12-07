@@ -8,7 +8,8 @@ import logging
 import re
 
 from aiohttp import web
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.exceptions import TelegramAPIError
+from aiogram.types import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup
 
 from auth_api import get_bearer_session
 from consultant_core import PRODUCT_PROFILES
@@ -104,6 +105,14 @@ class WebChat:
             fallback = self.consultant.health_fallback(buyer['text']) or FALLBACK
             await asyncio.to_thread(self.store.finish_turn, thread_id, buyer['id'], reply or fallback, status)
 
+    async def send_manager_message(self, manager_id, thread_id, case_id, text, *, reply_markup=None):
+        delivered = await asyncio.wait_for(self.bot.send_message(
+            chat_id=manager_id, text=text, parse_mode=None, reply_markup=reply_markup,
+        ), 8)
+        message_id = getattr(delivered, 'message_id', None)
+        if isinstance(message_id, int):
+            await asyncio.to_thread(self.store.record_notice, thread_id, case_id, manager_id, message_id)
+
     async def notify(self, thread_id, *, initial, text=None, case_id=None):
         sent = False
         case_id = case_id or await asyncio.to_thread(self.store.case_id, thread_id)
@@ -113,19 +122,20 @@ class WebChat:
                 if initial:
                     rows = await asyncio.to_thread(self.store.context, thread_id, None, 6)
                     context = '\n'.join(f"{row['role']}: {redact(row['text'])[:250]}" for row in rows)
-                    content = (f'Обращение с сайта {thread_id}\n/webchat accept {thread_id}\n'
-                               f'/webchat read {thread_id}\n\n{context}')
+                    content = f'Обращение с сайта\nID: {thread_id}'
+                    if context:
+                        content += f'\n\n{context}'
                 else:
-                    content = f'Сообщение с сайта {thread_id}\n{text[:800]}\n\n/webchat reply {thread_id} Текст'
-                keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(text=label, callback_data=f'wc:{action}:{case_id}')
-                    for label, action in (('Принять обращение', 'a'), ('История диалога', 'r'), ('Завершить обращение', 'c'))
-                ]])
-                delivered = await asyncio.wait_for(self.bot.send_message(chat_id=manager, text=content, parse_mode=None,
-                                                                         reply_markup=keyboard), 8)
-                message_id = getattr(delivered, 'message_id', None)
-                if isinstance(message_id, int):
-                    await asyncio.to_thread(self.store.record_notice, thread_id, case_id, manager, message_id)
+                    content = f'Сообщение с сайта\nID: {thread_id}\n\n{text[:800]}'
+                reply_label = 'Принять и ответить' if initial else 'Ответить'
+                keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text=reply_label, callback_data=f'wc:a:{case_id}')],
+                    [
+                        InlineKeyboardButton(text='История', callback_data=f'wc:r:{case_id}'),
+                        InlineKeyboardButton(text='Завершить', callback_data=f'wc:c:{case_id}'),
+                    ],
+                ])
+                await self.send_manager_message(manager, thread_id, case_id, content, reply_markup=keyboard)
                 sent = True
         except Exception as exc:
             logger.warning('Web chat manager notification failed (%s)', type(exc).__name__)
@@ -149,15 +159,33 @@ class WebChat:
             await callback.answer('Обращение уже завершено или отменено', show_alert=True)
             return
         action = {'a': 'accept', 'r': 'read', 'c': 'close'}[match[1]]
+        thread_id = row[0]
+        manager_id = callback.from_user.id
         try:
-            await asyncio.to_thread(self.store.manager_action, row[0], callback.from_user.id, action, case_id=case)
-            if action == 'read':
-                rows = await asyncio.to_thread(self.store.context, row[0], None, 8)
-                content = '\n'.join(f"{item['role']}: {redact(item['text'])[:300]}" for item in rows)
-                await callback.message.answer(content or 'Сообщений пока нет.', parse_mode=None)
-            await callback.answer({'accept':'Обращение принято', 'read':'История отправлена', 'close':'Обращение завершено'}[action])
+            await asyncio.to_thread(self.store.manager_action, thread_id, manager_id, action, case_id=case)
         except ChatError:
             await callback.answer('Обращение недоступно', show_alert=True)
+            return
+
+        try:
+            if action == 'accept':
+                await callback.answer('Обращение принято')
+                await self.send_manager_message(
+                    manager_id, thread_id, case,
+                    f'Напишите ответ клиенту с сайта.\nID: {thread_id}',
+                    reply_markup=ForceReply(force_reply=True, input_field_placeholder='Ответ клиенту'),
+                )
+            elif action == 'read':
+                rows = await asyncio.to_thread(self.store.context, thread_id, None, 8)
+                content = '\n'.join(f"{item['role']}: {redact(item['text'])[:300]}" for item in rows)
+                await self.send_manager_message(
+                    manager_id, thread_id, case, f'История обращения {thread_id}\n\n{content or "Сообщений пока нет."}',
+                )
+                await callback.answer('История отправлена')
+            else:
+                await callback.answer('Обращение завершено')
+        except (TelegramAPIError, asyncio.TimeoutError) as exc:
+            logger.warning('Web chat Telegram action %s failed (%s)', action, type(exc).__name__)
 
     async def telegram_reply(self, message):
         if not message.from_user or message.from_user.id != self.manager_id() or message.chat.type != 'private' or not message.reply_to_message:

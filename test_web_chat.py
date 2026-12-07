@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from aiogram.types import ForceReply
 
 import bot
 from auth_store import AuthStore
@@ -236,17 +237,43 @@ class WebChatTests(unittest.IsolatedAsyncioTestCase):
         await self.request('POST', f'{thread}/manager', headers=cookie)
         keyboard = self.telegram.send_message.await_args.kwargs['reply_markup']
         self.assertEqual([x.text for x in keyboard.inline_keyboard[0]],
-                         ['Принять обращение', 'История диалога', 'Завершить обращение'])
+                         ['Принять и ответить'])
+        self.assertEqual([x.text for x in keyboard.inline_keyboard[1]], ['История', 'Завершить'])
         case = self.service.store.case_id(thread)
-        callback = SimpleNamespace(from_user=SimpleNamespace(id=72), message=SimpleNamespace(chat=SimpleNamespace(type='private'), answer=AsyncMock()),
-                                   data=f'wc:a:{case}', answer=AsyncMock())
+        callback = SimpleNamespace(
+            from_user=SimpleNamespace(id=72),
+            message=SimpleNamespace(chat=SimpleNamespace(type='private')),
+            data=f'wc:a:{case}',
+            answer=AsyncMock(),
+        )
+        self.telegram.send_message.return_value = SimpleNamespace(message_id=302)
         await self.service.telegram_callback(callback)
+        prompt = self.telegram.send_message.await_args.kwargs
+        self.assertEqual(prompt['chat_id'], 72)
+        self.assertIsInstance(prompt['reply_markup'], ForceReply)
+        self.assertEqual(self.service.store.reply_target(72, 301), (thread, case))
+        self.assertEqual(self.service.store.reply_target(72, 302), (thread, case))
         message = SimpleNamespace(from_user=SimpleNamespace(id=72), chat=SimpleNamespace(type='private'),
-                                  reply_to_message=SimpleNamespace(message_id=301), message_id=400,
+                                  reply_to_message=SimpleNamespace(message_id=302), message_id=400,
                                   text='Здравствуйте! Чем помочь?', answer=AsyncMock())
         self.assertTrue(await self.service.telegram_reply(message))
         self.assertTrue(await self.service.telegram_reply(message))
-        self.assertEqual(sum(m['role'] == 'manager' for m in (await self.read(thread, cookie))['messages']), 1)
+        manager_replies = [m['text'] for m in (await self.read(thread, cookie))['messages'] if m['role'] == 'manager']
+        self.assertEqual(manager_replies, [message.text])
+        self.telegram.send_message.return_value = SimpleNamespace(message_id=303)
+        callback.data = f'wc:r:{case}'
+        await self.service.telegram_callback(callback)
+        self.assertEqual(self.service.store.reply_target(72, 303), (thread, case))
+        self.telegram.send_message.return_value = SimpleNamespace(message_id=304)
+        await self.send(thread, cookie, 'Вопрос клиента менеджеру')
+        follow_up = self.telegram.send_message.await_args.kwargs
+        reply_button = follow_up['reply_markup'].inline_keyboard[0][0]
+        self.assertEqual(reply_button.text, 'Ответить')
+        self.telegram.send_message.return_value = SimpleNamespace(message_id=305)
+        callback.data = reply_button.callback_data
+        await self.service.telegram_callback(callback)
+        self.assertIsInstance(self.telegram.send_message.await_args.kwargs['reply_markup'], ForceReply)
+        self.assertEqual(self.service.store.reply_target(72, 305), (thread, case))
         message.from_user.id = 73
         self.assertFalse(await self.service.telegram_reply(message))
 
