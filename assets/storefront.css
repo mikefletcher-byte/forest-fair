@@ -56,6 +56,42 @@ button { cursor: pointer; }
 .mast-links a,.masthead button { min-height: 44px; padding: 0 4px; font-size: 14px; }
 .mast-links a:hover,.masthead button:hover { color: #ffe2a1; }
 .mast-tools { border-left: 1px solid #665d40; padding-left: 20px; gap: 14px; }
+.mast-account { display: inline-flex; align-items: center; gap: 7px; }
+.mast-account #mastAccount { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mast-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: #24382b;
+    border: 1px solid rgba(212, 163, 89, 0.45);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 11px;
+    line-height: 1;
+    color: #f0dfb9;
+    text-transform: uppercase;
+    user-select: none;
+    vertical-align: middle;
+}
+.mast-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.mast-avatar span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+}
+#authOpenBtn { display: inline-flex; align-items: center; gap: 7px; }
+#authOpenBtnLabel { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-cart-count].count-updated { animation: countArrival .28s ease-out; }
 @keyframes countArrival { 50% { transform: scale(1.2); } }
 [data-cart-count] { background: #e8ba66; color: #1b2418; border-radius: 99px; min-width: 20px; padding: 1px 5px; text-align: center; font: 700 12px/18px "Segoe UI",sans-serif; }
@@ -213,6 +249,8 @@ body.keyboard-open .mobile-dock,body.keyboard-open .contact-fab { visibility: hi
     .card-mini-price { font-size: 15px; }.card .card-drawer { padding: 11px 12px; }.add-btn { font-size: 12px; }
     .mobile-dock { position: fixed; bottom: 0; left: 0; right: 0; z-index: 40; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); padding: 4px 5px calc(5px + env(safe-area-inset-bottom)); background: #102117f7; border-top: 1px solid #8f7a4c; border-radius: 17px 17px 0 0; box-shadow: 0 -5px 16px #09120d55; }
     .mobile-dock button { position: relative; flex-direction: column; min-height: 53px; gap: 2px; border-radius: 12px; border: 1px solid transparent; font-size: 11px; }
+    .mobile-dock .mast-avatar { width: 22px; height: 22px; font-size: 10px; margin: 0 auto; }
+    .mobile-dock button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mobile-dock button[aria-current="page"] { color: #ffda8b; background: linear-gradient(135deg,#4a4929,#2a3521); border-color: #8c7446; }
     .mobile-dock [data-cart-count] { position: absolute; top: 0; left: 58%; min-width: 15px; padding: 0 3px; font-size: 10px; line-height: 15px; }
     .mobile-dock [data-cart-count]:empty { display: none; }

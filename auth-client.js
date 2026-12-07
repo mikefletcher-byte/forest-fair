@@ -1,41 +1,77 @@
 /* Forest Fair PWA authentication client.
- * Session token is kept in sessionStorage: it survives reloads in this tab,
- * but is cleared when the tab/window session ends. It remains JavaScript-
- * accessible, so keep the storefront free of untrusted injected scripts.
+ * Primary authorization is managed via secure HttpOnly session cookies (forestfair_session).
+ * The primary session authorization token is never stored in browser storage (sessionStorage/localStorage).
+ * Session metadata (user profile, CSRF token) is kept in sessionStorage:
+ * it survives reloads in this tab, but is cleared when the tab/window session ends.
  */
 (() => {
   "use strict";
 
-  const API_BASE = "https://api.forest-fair.ru";
+  const DEFAULT_API_BASE = "https://api.forest-fair.ru";
+  function getApiBase() {
+    try {
+      if (typeof window !== "undefined" && window.FOREST_FAIR_API_BASE) {
+        return window.FOREST_FAIR_API_BASE;
+      }
+    } catch (_) {}
+    return DEFAULT_API_BASE;
+  }
   const TOKEN_KEY = "forestfair_session_token";
   const SESSION_KEY = "forestfair_session_meta";
+  const CSRF_KEY = "forestfair_csrf_token";
 
   function readToken() {
+    return null;
+  }
+
+  function readCsrfToken() {
     try {
-      return window.sessionStorage.getItem(TOKEN_KEY);
+      return window.sessionStorage.getItem(CSRF_KEY);
     } catch (_) {
       return null;
     }
   }
 
-  function saveSession(data) {
-    if (!data || typeof data.token !== "string" || !data.token) {
-      throw new Error("Сервер не вернул токен сессии.");
+  function readSessionMeta() {
+    try {
+      const raw = window.sessionStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
     }
-    window.sessionStorage.setItem(TOKEN_KEY, data.token);
-    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify({
-      expires_at: data.expires_at,
-      user: data.user,
-      session_id: data.session_id
-    }));
+  }
+
+  function isSignedIn() {
+    const meta = readSessionMeta();
+    return Boolean(meta && meta.user);
+  }
+
+  function saveSession(data) {
+    if (!data) return;
+    try {
+      window.sessionStorage.removeItem(TOKEN_KEY);
+    } catch (_) {}
+    if (typeof data.csrf_token === "string" && data.csrf_token) {
+      try { window.sessionStorage.setItem(CSRF_KEY, data.csrf_token); } catch (_) {}
+    }
+    if (data.user) {
+      try {
+        window.sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+          expires_at: data.expires_at,
+          user: data.user,
+          session_id: data.session_id
+        }));
+      } catch (_) {}
+    }
     window.dispatchEvent(new Event("forestfair:session-changed"));
   }
 
   function clearSession() {
-    const hadSession = Boolean(readToken());
+    const hadSession = isSignedIn();
     try {
       window.sessionStorage.removeItem(TOKEN_KEY);
       window.sessionStorage.removeItem(SESSION_KEY);
+      window.sessionStorage.removeItem(CSRF_KEY);
     } catch (_) {
       // Storage may be unavailable in restricted browser contexts.
     }
@@ -46,16 +82,19 @@
     const headers = new Headers(options.headers || {});
     headers.set("Accept", "application/json");
     if (options.body !== undefined) headers.set("Content-Type", "application/json");
-    const token = readToken();
-    if (token) headers.set("Authorization", "Bearer " + token);
+    const csrf = readCsrfToken();
+    const method = (options.method || "GET").toUpperCase();
+    if (csrf && ["POST", "PUT", "DELETE", "PATCH"].includes(method)) {
+      headers.set("X-CSRF-Token", csrf);
+    }
 
     let response;
     try {
-      response = await fetch(API_BASE + path, {
+      response = await fetch(getApiBase() + path, {
         ...options,
         headers,
         cache: "no-store",
-        credentials: "omit"
+        credentials: "include"
       });
     } catch (_) {
       throw new Error("Не удалось связаться с сервером Forest Fair. Попробуйте ещё раз.");
@@ -68,8 +107,12 @@
       throw new Error("Сервер вернул некорректный ответ.");
     }
 
+    if (payload && typeof payload.csrf_token === "string" && payload.csrf_token) {
+      try { window.sessionStorage.setItem(CSRF_KEY, payload.csrf_token); } catch (_) {}
+    }
+
     if (!response.ok || payload.ok !== true) {
-      if (response.status === 401 && token && readToken() === token) clearSession();
+      if (response.status === 401) clearSession();
       const messages = {
         telegram_auth_failed: "Не удалось подтвердить вход через Telegram. Откройте витрину заново из Telegram.",
         telegram_auth_unavailable: "Вход через Telegram временно недоступен.",
@@ -99,11 +142,11 @@
   }
 
   function startTelegramOIDC() {
-    window.location.assign(API_BASE + "/api/auth/telegram/oidc/start");
+    window.location.assign(getApiBase() + "/api/auth/telegram/oidc/start");
   }
 
   function startVK() {
-    window.location.assign("https://api.forest-fair.ru/api/auth/vk/start");
+    window.location.assign(getApiBase() + "/api/auth/vk/start");
   }
 
   async function completeTelegramOIDCRedirect() {
@@ -192,29 +235,30 @@
   }
 
   async function me() {
-    if (!readToken()) return null;
     try {
       const data = await request("/api/auth/me", { method: "GET" });
-      return data.user;
-    } catch (error) {
-      if (error.message) throw error;
+      if (data && data.user) {
+        saveSession(data);
+        return data.user;
+      }
       return null;
+    } catch (error) {
+      if (error && error.code === "unauthorized") {
+        clearSession();
+        return null;
+      }
+      // On network error, retain session state and return cached user if available
+      const cached = readSessionMeta();
+      if (cached && cached.user) return cached.user;
+      throw error;
     }
   }
 
   async function logout() {
+    await request("/api/auth/logout", { method: "POST" });
     window.dispatchEvent(new Event("forestfair:session-ending"));
-    const token = readToken();
-    if (!token) {
-      if (readToken() === token) clearSession();
-      return true;
-    }
-    try {
-      await request("/api/auth/logout", { method: "POST" });
-      return true;
-    } finally {
-      clearSession();
-    }
+    clearSession();
+    return true;
   }
 
   window.ForestFairAuth = Object.freeze({
@@ -227,6 +271,7 @@
     me,
     logout,
     request,
-    isSignedIn: () => Boolean(readToken())
+    isSignedIn,
+    getUser: () => (readSessionMeta() && readSessionMeta().user) || null
   });
 })();

@@ -11,13 +11,13 @@ from aiohttp import web
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup
 
-from auth_api import get_bearer_session
+from auth_api import get_authenticated_session, SESSION_COOKIE_NAME
 from consultant_core import PRODUCT_PROFILES
 from web_chat_store import ChatError, WebChatStore
 from web_consultant import WebConsultant, redact, wants_manager
 
 
-ORIGINS = {'https://forest-fair.ru', 'https://www.forest-fair.ru'}
+ORIGINS = {'https://forest-fair.ru', 'https://www.forest-fair.ru', 'https://mikefletcher-byte.github.io'}
 COOKIE = '__Host-ff-webchat'
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
 THREAD_ID = re.compile(r'[0-9a-f]{32}')
@@ -73,12 +73,12 @@ class WebChat:
         guest = request.cookies.get(COOKIE)
         if not guest or not TOKEN.fullmatch(guest):
             guest = None
-        if 'Authorization' not in request.headers:
-            return None, guest
-        session = await asyncio.to_thread(get_bearer_session, self.auth_store, request.headers['Authorization'])
-        if not session:
+        session, _method = await asyncio.to_thread(get_authenticated_session, request, self.auth_store)
+        if session:
+            return session['user_id'], guest
+        if 'Authorization' in request.headers or SESSION_COOKIE_NAME in request.cookies:
             raise ChatError('unauthorized', 401)
-        return session['user_id'], guest
+        return None, guest
 
     async def generate(self, thread_id, buyer):
         async def debit():
@@ -349,7 +349,7 @@ def response_headers(request, retry_after=None):
     if origin in ORIGINS:
         headers.update({'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true',
                         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-                        'Access-Control-Allow-Headers': 'Content-Type, Authorization'})
+                        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-CSRF-Token'})
     if retry_after is not None:
         headers['Retry-After'] = str(retry_after)
         headers['Access-Control-Expose-Headers'] = 'Retry-After'

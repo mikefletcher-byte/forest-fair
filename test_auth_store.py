@@ -45,12 +45,12 @@ class AuthStoreTests(unittest.TestCase):
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 )
             }
-        self.assertEqual(version, 4)
+        self.assertEqual(version, 5)
         self.assertEqual(user["user_id"], user_id)
         self.assertEqual(user["is_active"], 1)
         self.assertTrue(
             {"oidc_transactions", "auth_login_tickets", "email_code_send_events",
-             "shopping_carts", "shopping_cart_merges"}
+             "shopping_carts", "shopping_cart_merges", "user_profiles"}
             <= tables
         )
 
@@ -66,11 +66,12 @@ class AuthStoreTests(unittest.TestCase):
             }
         finally:
             conn.close()
-        self.assertEqual(version, 4)
+        self.assertEqual(version, 5)
         self.assertTrue(
             {
                 "users", "auth_links", "sessions", "email_codes",
                 "email_code_send_events", "oidc_transactions", "auth_login_tickets",
+                "user_profiles",
             } <= tables
         )
 
@@ -329,6 +330,36 @@ class AuthStoreTests(unittest.TestCase):
         self.store.create_vk_oauth_transaction("vk-state-live-1234567890", "w" * 48, "c" * 48, now=now)
         deleted = self.store.delete_expired_vk_oauth_transactions(now=1600)
         self.assertEqual(deleted, 2)
+
+    def test_save_and_get_user_profile_with_sanitization(self):
+        user_id = self.new_user("email", "buyer@example.com")
+        profile = self.store.get_user_profile(user_id)
+        self.assertEqual(profile["display_name"], "buyer@example.com")
+        self.assertIsNone(profile["avatar_url"])
+        self.assertEqual(profile["providers"], ["email"])
+
+        updated = self.store.save_user_profile(
+            user_id,
+            display_name="  Иван   Иванов  ",
+            avatar_url="https://images.example.com/avatar.jpg",
+        )
+        self.assertEqual(updated["display_name"], "Иван Иванов")
+        self.assertEqual(updated["avatar_url"], "https://images.example.com/avatar.jpg")
+
+        rejected_avatar = self.store.save_user_profile(
+            user_id,
+            avatar_url="http://insecure.example.com/avatar.jpg",
+        )
+        self.assertEqual(rejected_avatar["avatar_url"], "https://images.example.com/avatar.jpg")
+
+    def test_profile_fallback_for_different_providers(self):
+        tg_user = self.new_user("telegram", "987654")
+        tg_profile = self.store.get_user_profile(tg_user)
+        self.assertEqual(tg_profile["display_name"], "Telegram #987654")
+
+        vk_user = self.new_user("vk", "555123")
+        vk_profile = self.store.get_user_profile(vk_user)
+        self.assertEqual(vk_profile["display_name"], "VK #555123")
 
 if __name__ == "__main__":
     unittest.main()

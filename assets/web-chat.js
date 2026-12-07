@@ -11,15 +11,16 @@
   phone.innerHTML='<div class="ff-phone-box"><button type="button" class="ff-phone-close" aria-label="Закрыть">×</button><h2 id="ffPhoneTitle">Позвонить менеджеру</h2><p>Матвей<br><strong>+7 (996) 636-45-66</strong></p><button type="button" class="ff-phone-copy">Скопировать номер</button><a href="tel:+79966364566">Позвонить</a><p class="ff-phone-result" role="status"></p></div>'; document.body.appendChild(phone);
   const $ = id => document.getElementById(id);
   const log=$("ffChatLog"), status=$("ffChatStatus"), error=$("ffChatError"), older=$("ffChatOlder"), manager=$("ffChatManager"), merge=$("ffChatMerge"), retry=$("ffChatRetry"), input=root.querySelector("textarea"), form=root.querySelector("form");
-  let chat=null, messages=new Map(), hasMore=false, epoch=0, controller=new AbortController(), timer=null, busy=false, pending=null, savedY=0, opener=null, managerAvailable=false, mergeOffer=!!token();
+  let chat=null, messages=new Map(), hasMore=false, epoch=0, controller=new AbortController(), timer=null, busy=false, pending=null, savedY=0, opener=null, managerAvailable=false, mergeOffer=isAuth();
   const labels={buyer:"Вы",ai:"Консультант",manager:"Менеджер",system:"Статус"};
   const modes={ai:"ИИ-консультант",pending:"Ожидаем менеджера",active:"Менеджер подключён",closed:"Обращение завершено · ИИ готов помочь"};
   function token(){try{return sessionStorage.getItem("forestfair_session_token") || ""}catch(e){return ""}}
-  function identityChange(){ epoch++; controller.abort(); controller=new AbortController(); clearTimeout(timer); timer=null; chat=null; messages.clear(); pending=null; input.value=""; busy=false; log.replaceChildren(); error.textContent=""; retry.hidden=true; mergeOffer=!!token(); merge.hidden=!mergeOffer; if(!root.hidden) start(); }
+  function isAuth(){try{if(window.ForestFairAuth&&typeof window.ForestFairAuth.isSignedIn==="function")return window.ForestFairAuth.isSignedIn();return Boolean(token()||sessionStorage.getItem("forestfair_session_meta"));}catch(e){return false;}}
+  function identityChange(){ epoch++; controller.abort(); controller=new AbortController(); clearTimeout(timer); timer=null; chat=null; messages.clear(); pending=null; input.value=""; busy=false; log.replaceChildren(); error.textContent=""; retry.hidden=true; mergeOffer=isAuth(); merge.hidden=!mergeOffer; if(!root.hidden) start(); }
   window.addEventListener("forestfair:session-ended",identityChange);
   window.addEventListener("forestfair:session-changed",identityChange);
   window.addEventListener("forestfair:session-ending",()=>{epoch++;controller.abort();clearTimeout(timer);chat=null;messages.clear();log.replaceChildren();root.hidden=true;launch.hidden=true;unlock();});
-  window.addEventListener("storage",e=>{if(e.key==="forestfair_session_token") identityChange()});
+  window.addEventListener("storage",e=>{if(e.key==="forestfair_session_token"||e.key==="forestfair_session_meta") identityChange()});
   async function api(path, body, expected=epoch){
     const headers={"Accept":"application/json"}; const auth=token(); if(auth) headers.Authorization="Bearer "+auth;
     if(body!==undefined) headers["Content-Type"]="application/json";
@@ -29,7 +30,10 @@
       const response=await fetch(apiBase+"/api/chat/"+path,{method:body===undefined?"GET":"POST",headers,body:body===undefined?undefined:JSON.stringify(body),credentials:"include",cache:"no-store",signal:requestController.signal});
       const data=await response.json().catch(()=>({})); if(expected!==epoch) throw new DOMException("Stale","AbortError");
       if(!response.ok){const e=new Error(data.error||"unavailable"); e.status=response.status;e.retryAfter=response.headers.get("Retry-After");e.messageId=data.message_id;
-        if(e.status===401 && auth && auth===token() && window.ForestFairAuth) ForestFairAuth.me().catch(()=>{});
+        if(e.status===401){
+          try{sessionStorage.removeItem("forestfair_session_token");}catch(_){}
+          if(window.ForestFairAuth && typeof ForestFairAuth.me==="function") ForestFairAuth.me().catch(()=>{});
+        }
         throw e;} return data;
     } catch(e) { if(timedOut && expected===epoch) throw new Error("timeout"); throw e; }
     finally {clearTimeout(timeout); if(requestController===controller && requestController.signal.aborted && expected===epoch) controller=new AbortController();}

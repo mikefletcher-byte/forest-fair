@@ -9,7 +9,7 @@ from uuid import UUID
 
 from aiohttp import web
 
-from auth_api import get_bearer_session
+from auth_api import get_authenticated_session, get_bearer_session, validate_csrf_token
 
 
 MAX_GRAMS = 100_000
@@ -213,9 +213,12 @@ def open_cart(store, user_id, catalog, orders):
 
 def session_user(request):
     store = request.app["auth_store"]
-    session = get_bearer_session(store, request.headers.get("Authorization"))
+    session, auth_method = get_authenticated_session(request, store)
     if not session:
         raise CartError("unauthorized", 401)
+    if auth_method == "cookie" and request.method not in ("GET", "HEAD", "OPTIONS"):
+        if not validate_csrf_token(request, session):
+            raise CartError("csrf_detected", 403)
     return int(session["user_id"])
 
 

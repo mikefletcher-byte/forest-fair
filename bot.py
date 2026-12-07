@@ -30,7 +30,15 @@ import aiohttp
 from aiohttp import web
 
 from auth_store import AuthStore, InactiveUser
-from auth_api import get_bearer_session, list_orders_for_user
+from auth_api import (
+    delete_session_cookie,
+    generate_csrf_token,
+    get_authenticated_session,
+    get_bearer_session,
+    list_orders_for_user,
+    set_session_cookie,
+    validate_csrf_token,
+)
 from cart import CartError, find_checkout, json_object, load_catalog, open_cart, response, session_user
 from consultant_core import build_system_prompt
 from consultant_format import STOREFRONT_URL, format_reply
@@ -1470,7 +1478,7 @@ CORS_ALLOWED_ORIGINS = frozenset({
 })
 CORS_BASE_HEADERS = {
     "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-CSRF-Token",
     "Vary": "Origin",
 }
 
@@ -1481,6 +1489,7 @@ def cors_headers(request: web.Request) -> dict:
     origin = request.headers.get("Origin", "")
     if origin in CORS_ALLOWED_ORIGINS:
         headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
     return headers
 
 
@@ -1505,21 +1514,32 @@ async def handle_telegram_auth(request: web.Request):
         user_id, created = auth_store.get_or_create_user_for_identity(
             "telegram", telegram_id
         )
+        first_name = verified_user.get("first_name")
+        last_name = verified_user.get("last_name")
+        name_parts = [p for p in (first_name, last_name) if p]
+        display_name = " ".join(name_parts) if name_parts else verified_user.get("username")
+        photo_url = verified_user.get("photo_url")
+        profile = auth_store.save_user_profile(user_id, display_name=display_name, avatar_url=photo_url)
         user_agent = request.headers.get("User-Agent", "")[:200] or None
         session_id, session_token, expires_at = auth_store.create_session(
             user_id, device_label=user_agent
         )
-        return web.json_response(
+        active_session = auth_store.get_session(session_token)
+        csrf_token = generate_csrf_token(active_session.get("token_hash", "")) if active_session else ""
+        resp = web.json_response(
             {
                 "ok": True,
                 "token": session_token,
                 "expires_at": expires_at,
-                "user": {"user_id": user_id},
+                "user": profile,
                 "account_created": created,
                 "session_id": session_id,
+                "csrf_token": csrf_token,
             },
             headers={**cors_headers(request), "Cache-Control": "no-store"},
         )
+        set_session_cookie(resp, session_token, expires_at - int(time.time()))
+        return resp
     except TelegramInitDataError as exc:
         logging.warning("Telegram initData verification failed: %s", exc)
         return web.json_response(
@@ -1551,19 +1571,20 @@ async def handle_telegram_auth(request: web.Request):
 async def handle_auth_me(request: web.Request):
     """Return the account associated with the presented active session."""
     auth_store: AuthStore = request.app["auth_store"]
-    session = get_bearer_session(
-        auth_store, request.headers.get("Authorization")
-    )
+    session, _auth_method = get_authenticated_session(request, auth_store)
     if not session:
         return web.json_response(
             {"ok": False, "error": "unauthorized"},
             status=401,
             headers={**cors_headers(request), "Cache-Control": "no-store"},
         )
+    profile = auth_store.get_user_profile(int(session["user_id"]))
+    csrf_token = generate_csrf_token(session.get("token_hash", ""))
     return web.json_response(
         {
             "ok": True,
-            "user": {"user_id": session["user_id"]},
+            "user": profile,
+            "csrf_token": csrf_token,
             "session": {
                 "id": session["session_id"],
                 "created_at": session["created_at"],
@@ -1576,24 +1597,31 @@ async def handle_auth_me(request: web.Request):
 
 
 async def handle_auth_logout(request: web.Request):
-    """Revoke the current bearer session."""
+    """Revoke the current session and clear session cookie."""
     auth_store: AuthStore = request.app["auth_store"]
-    session = get_bearer_session(
-        auth_store, request.headers.get("Authorization")
-    )
+    session, auth_method = get_authenticated_session(request, auth_store)
     if not session:
         return web.json_response(
             {"ok": False, "error": "unauthorized"},
             status=401,
             headers={**cors_headers(request), "Cache-Control": "no-store"},
         )
+    if auth_method == "cookie":
+        if not validate_csrf_token(request, session):
+            return web.json_response(
+                {"ok": False, "error": "csrf_detected"},
+                status=403,
+                headers={**cors_headers(request), "Cache-Control": "no-store"},
+            )
     revoked = auth_store.revoke_session(
         int(session["user_id"]), int(session["session_id"])
     )
-    return web.json_response(
+    resp = web.json_response(
         {"ok": bool(revoked)},
         headers={**cors_headers(request), "Cache-Control": "no-store"},
     )
+    delete_session_cookie(resp)
+    return resp
 
 
 async def handle_options(request: web.Request):
@@ -1672,9 +1700,7 @@ async def handle_external_order(request: web.Request):
 
 async def handle_get_orders(request: web.Request):
     auth_store: AuthStore = request.app["auth_store"]
-    session = get_bearer_session(
-        auth_store, request.headers.get("Authorization")
-    )
+    session, _auth_method = get_authenticated_session(request, auth_store)
     if not session:
         return web.json_response(
             {"ok": False, "error": "unauthorized"},
