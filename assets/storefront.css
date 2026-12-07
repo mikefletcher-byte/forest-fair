@@ -91,13 +91,19 @@ button { cursor: pointer; }
     .card:hover .card-bg-img { transform: scale(1.035); }
 }
 .card-gradient-overlay { background: linear-gradient(0deg,#09170ff7 0%,#0d1b13d9 16%,#10221652 43%,transparent 66%); }
-.card .card-drawer,.card:hover .card-drawer { padding: 13px 15px; border: 0; background: transparent; backdrop-filter: none; }
-.card:not(.expanded):not(.editing) .drawer-details { max-height: 0; opacity: 0; margin: 0; visibility: hidden; }
-.card.expanded .card-drawer,.card.editing .card-drawer { background: #0d1e15f5; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.card .card-drawer { padding: 13px 15px; border: 0; background: transparent; backdrop-filter: none; }
+.card:not(.expanded):not(.editing):not(.active) .drawer-details { max-height: 0; opacity: 0; margin: 0; visibility: hidden; }
+.card.expanded .card-drawer,.card.editing .card-drawer,.card.active .card-drawer { background: #0d1e15f5; max-height: 100%; }
+.card.editing .card-drawer { overflow-y: auto; overscroll-behavior: contain; }
 .card.editing { min-height: 350px; }
-.card.editing .card-badge,.card.expanded .card-badge { z-index: 2; }
-.card.expanded .drawer-details { max-height: 280px; opacity: 1; }
-.card.editing .drawer-details { max-height: none; opacity: 1; }
+.card.editing .card-badge,.card.expanded .card-badge,.card.active .card-badge { z-index: 2; }
+.card.expanded .drawer-details,.card.active .drawer-details { max-height: 280px; opacity: 1; margin-top: 9px; visibility: visible; }
+.card.editing .drawer-details { max-height: none; opacity: 1; margin-top: 9px; visibility: visible; }
+@media (hover:hover) and (pointer:fine) {
+    .card:hover .card-drawer { background: #0d1e15f5; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+    .card:hover .card-badge { z-index: 2; }
+    .card:hover .drawer-details { max-height: 280px; opacity: 1; margin-top: 9px; visibility: visible; }
+}
 .card-title { border: 0; display: block; text-align: left; padding: 0; color: var(--cream); background: transparent; -webkit-text-fill-color: currentColor; filter: none; font: bold clamp(16px,1.3vw,22px)/1.12 Georgia,serif; letter-spacing: 0; }
 .card-title { min-height: 44px; }
 .card-title:focus-visible { outline-offset: 1px; }

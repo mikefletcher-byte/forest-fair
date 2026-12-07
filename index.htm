@@ -421,7 +421,8 @@
 
         .card:hover .drawer-details,
         .card.editing .drawer-details,
-        .card.expanded .drawer-details {
+        .card.expanded .drawer-details,
+        .card.active .drawer-details {
             max-height: 250px;
             opacity: 1;
             margin-top: 9px;
@@ -1694,11 +1695,32 @@
                 var card = document.createElement("div");
                 card.className = "card" + (isEditing ? " editing" : "");
 
+                if (window.StorefrontCards) {
+                    window.StorefrontCards.setupCard(card);
+                }
+
                 card.onclick = (function(cardEl) {
                     return function(e) {
                         if (e.target.closest("button, input, .gram-picker")) return;
-                        var expanded = cardEl.classList.toggle("expanded");
-                        cardEl.querySelector(".card-title").setAttribute("aria-expanded", String(expanded));
+                        var isExpanded = cardEl.classList.contains("expanded") || cardEl.classList.contains("active");
+                        if (isExpanded) {
+                            if (!cardEl.classList.contains("editing")) {
+                                cardEl.classList.remove("expanded", "active");
+                                var titleBtn = cardEl.querySelector(".card-title");
+                                if (titleBtn) titleBtn.setAttribute("aria-expanded", "false");
+                                if (window.StorefrontCards && window.StorefrontCards.getActive() === cardEl) {
+                                    window.StorefrontCards.setActive(null);
+                                }
+                            }
+                        } else {
+                            if (window.StorefrontCards) {
+                                window.StorefrontCards.setActive(cardEl);
+                            } else {
+                                cardEl.classList.add("expanded", "active");
+                                var titleBtn = cardEl.querySelector(".card-title");
+                                if (titleBtn) titleBtn.setAttribute("aria-expanded", "true");
+                            }
+                        }
                     };
                 })(card);
 
@@ -1758,11 +1780,31 @@
                         '</div>' +
                     '</div>';
 
-                card.querySelector(".card-title").onclick = function() {
-                    var expanded = this.closest(".card").classList.toggle("expanded");
-                    this.setAttribute("aria-expanded", String(expanded));
+                card.querySelector(".card-title").onclick = function(e) {
+                    e.stopPropagation();
+                    var cardEl = this.closest(".card");
+                    var isExpanded = cardEl.classList.contains("expanded") || cardEl.classList.contains("active");
+                    if (isExpanded) {
+                        if (!cardEl.classList.contains("editing")) {
+                            cardEl.classList.remove("expanded", "active");
+                            this.setAttribute("aria-expanded", "false");
+                            if (window.StorefrontCards && window.StorefrontCards.getActive() === cardEl) {
+                                window.StorefrontCards.setActive(null);
+                            }
+                        }
+                    } else {
+                        if (window.StorefrontCards) {
+                            window.StorefrontCards.setActive(cardEl);
+                        } else {
+                            cardEl.classList.add("expanded", "active");
+                            this.setAttribute("aria-expanded", "true");
+                        }
+                    }
                 };
                 grid.appendChild(card);
+            }
+            if (window.StorefrontCards) {
+                window.StorefrontCards.setupAll();
             }
             updateBottomBar();
         }
