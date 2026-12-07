@@ -1,7 +1,8 @@
 /* Forest Fair PWA authentication client.
- * Session token is kept in sessionStorage: it survives reloads in this tab,
- * but is cleared when the tab/window session ends. It remains JavaScript-
- * accessible, so keep the storefront free of untrusted injected scripts.
+ * Primary authorization is managed via secure HttpOnly session cookies (forestfair_session).
+ * The primary session authorization token is never stored in browser storage (sessionStorage/localStorage).
+ * Session metadata (user profile, CSRF token) is kept in sessionStorage:
+ * it survives reloads in this tab, but is cleared when the tab/window session ends.
  */
 (() => {
   "use strict";
@@ -12,11 +13,7 @@
   const CSRF_KEY = "forestfair_csrf_token";
 
   function readToken() {
-    try {
-      return window.sessionStorage.getItem(TOKEN_KEY);
-    } catch (_) {
-      return null;
-    }
+    return null;
   }
 
   function readCsrfToken() {
@@ -37,14 +34,15 @@
   }
 
   function isSignedIn() {
-    return Boolean(readToken() || (readSessionMeta() && readSessionMeta().user));
+    const meta = readSessionMeta();
+    return Boolean(meta && meta.user);
   }
 
   function saveSession(data) {
     if (!data) return;
-    if (typeof data.token === "string" && data.token) {
-      try { window.sessionStorage.setItem(TOKEN_KEY, data.token); } catch (_) {}
-    }
+    try {
+      window.sessionStorage.removeItem(TOKEN_KEY);
+    } catch (_) {}
     if (typeof data.csrf_token === "string" && data.csrf_token) {
       try { window.sessionStorage.setItem(CSRF_KEY, data.csrf_token); } catch (_) {}
     }
@@ -76,8 +74,6 @@
     const headers = new Headers(options.headers || {});
     headers.set("Accept", "application/json");
     if (options.body !== undefined) headers.set("Content-Type", "application/json");
-    const token = readToken();
-    if (token) headers.set("Authorization", "Bearer " + token);
     const csrf = readCsrfToken();
     const method = (options.method || "GET").toUpperCase();
     if (csrf && ["POST", "PUT", "DELETE", "PATCH"].includes(method)) {
@@ -254,12 +250,12 @@
     window.dispatchEvent(new Event("forestfair:session-ending"));
     try {
       await request("/api/auth/logout", { method: "POST" });
-      return true;
     } catch (_) {
-      return true;
+      // Allow local session cleanup even if the backend is temporarily unreachable
     } finally {
       clearSession();
     }
+    return true;
   }
 
   window.ForestFairAuth = Object.freeze({

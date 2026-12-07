@@ -994,7 +994,7 @@
     <header class="masthead" id="home"><div class="mast-inner">
         <a class="wordmark" href="#home"><img src="icon-192.png" width="44" height="44" alt=""><span>Forest Fair<small>Лесная ярмарка</small></span></a>
         <nav class="mast-links" aria-label="Разделы витрины"><a href="#catalogGrid"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg>Каталог</a><button type="button"  onclick="openMyOrdersModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#package"></use></svg>Мои заказы</button><a href="#contacts"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#chat"></use></svg>Контакты</a></nav>
-        <div class="mast-tools"><button type="button" class="mast-account" onclick="openAuthModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg><span id="mastAccount">Войти</span></button><button type="button" aria-label="Корзина" onclick="openCart()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#basket"></use></svg><span class="mast-cart-label">Корзина</span><b data-cart-count>0</b></button><button type="button" class="mobile-menu" aria-label="Открыть меню" aria-controls="contactSheet" onclick="openContactSheet(true)"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#menu"></use></svg></button></div>
+        <div class="mast-tools"><button type="button" class="mast-account" onclick="openAuthModal()"><svg id="mastAccountIcon" class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg><span id="mastAccountAvatar" class="mast-avatar" style="display:none;" aria-hidden="true"><img id="mastAccountAvatarImg" src="" alt="" style="display:none;"><span id="mastAccountAvatarInitials"></span></span><span id="mastAccount">Войти</span></button><button type="button" aria-label="Корзина" onclick="openCart()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#basket"></use></svg><span class="mast-cart-label">Корзина</span><b data-cart-count>0</b></button><button type="button" class="mobile-menu" aria-label="Открыть меню" aria-controls="contactSheet" onclick="openContactSheet(true)"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#menu"></use></svg></button></div>
     </div></header>
     <main class="app-container">
         <div class="header">
@@ -1015,7 +1015,7 @@
 
         <!-- Верхняя панель: Установка приложения + Мои заказы (Статус) -->
         <div class="top-actions-bar">
-            <button id="authOpenBtn" class="auth-btn" onclick="openAuthModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg> <span id="authOpenBtnLabel">Мой аккаунт</span></button>
+            <button id="authOpenBtn" class="auth-btn" onclick="openAuthModal()"><svg id="authOpenBtnIcon" class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg><span id="authOpenBtnAvatar" class="mast-avatar" style="display:none;" aria-hidden="true"><img id="authOpenBtnAvatarImg" src="" alt="" style="display:none;"><span id="authOpenBtnAvatarInitials"></span></span> <span id="authOpenBtnLabel">Мой аккаунт</span></button>
             <button type="button" id="cartOpenBtn" class="install-pwa-btn" onclick="openCart()">
                 <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#basket"></use></svg> Корзина <span id="cartBadge" class="cart-badge">0</span>
             </button>
@@ -1076,7 +1076,7 @@
 <button type="button" data-screen="catalog" onclick="goToSection('catalogGrid')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#sprig"></use></svg><span>Каталог</span></button>
 <button type="button" data-screen="cart" onclick="openCart()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#basket"></use></svg><span>Корзина</span><b data-cart-count>0</b></button>
 <button type="button" data-screen="orders" onclick="openMyOrdersModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#package"></use></svg><span>Заказы</span></button>
-<button type="button" data-screen="profile" onclick="openAuthModal()"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg><span>Профиль</span></button>
+<button type="button" data-screen="profile" id="dockProfileBtn" onclick="openAuthModal()"><svg id="dockProfileIcon" class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#profile"></use></svg><span id="dockProfileAvatar" class="mast-avatar" style="display:none;" aria-hidden="true"><img id="dockProfileAvatarImg" src="" alt="" style="display:none;"><span id="dockProfileAvatarInitials"></span></span><span id="dockProfileLabel">Профиль</span></button>
     </nav>
     <aside class="contact-rail" aria-label="Контакты и наши площадки">
         <button type="button" id="railToggle" aria-expanded="false" aria-label="Развернуть контакты" aria-controls="railLinks"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#chat"></use></svg><span>Связь</span></button>
@@ -1974,13 +1974,53 @@
                 forestIcon("credit") + " Итого к оплате: <b>" + finalPay.toLocaleString("ru-RU") + " ₽</b>";
         }
 
-        function getProfileInitials(name) {
-            if (!name || typeof name !== "string") return "FF";
-            var parts = name.trim().split(/\s+/);
+        function getProfileInitials(displayName) {
+            if (!displayName || typeof displayName !== "string") return "FF";
+            var trimmed = displayName.trim();
+            if (!trimmed) return "FF";
+            var parts = trimmed.split(/\s+/).filter(Boolean);
             if (parts.length >= 2) {
-                return (parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase();
+                var first = Array.from(parts[0])[0] || "";
+                var second = Array.from(parts[1])[0] || "";
+                return (first + second).toUpperCase();
             }
-            return name.slice(0, 2).toUpperCase();
+            var chars = Array.from(trimmed);
+            return chars.slice(0, 2).join("").toUpperCase();
+        }
+
+        function isSafeHttpsAvatarUrl(url) {
+            if (!url || typeof url !== "string") return false;
+            var trimmed = url.trim();
+            try {
+                var parsed = new URL(trimmed);
+                return parsed.protocol === "https:";
+            } catch (_) {
+                return false;
+            }
+        }
+
+        function renderAvatar(imgEl, initialsEl, avatarUrl, displayName) {
+            var initials = getProfileInitials(displayName);
+            if (initialsEl) {
+                initialsEl.textContent = initials;
+            }
+            if (!imgEl) return;
+            imgEl.onerror = function() {
+                imgEl.onerror = null;
+                imgEl.removeAttribute("src");
+                imgEl.style.display = "none";
+                if (initialsEl) initialsEl.style.display = "";
+            };
+            if (isSafeHttpsAvatarUrl(avatarUrl)) {
+                imgEl.style.display = "block";
+                if (initialsEl) initialsEl.style.display = "none";
+                imgEl.src = avatarUrl.trim();
+            } else {
+                imgEl.onerror = null;
+                imgEl.removeAttribute("src");
+                imgEl.style.display = "none";
+                if (initialsEl) initialsEl.style.display = "";
+            }
         }
 
         function openAuthModal() {
@@ -2002,9 +2042,58 @@
             var signed = Boolean(user);
             var displayName = (user && user.display_name) || (user && ("ID #" + user.user_id)) || "";
 
-            document.getElementById("mastAccount").textContent = signed ? (displayName || "Мой аккаунт") : "Войти";
+            var mastAccount = document.getElementById("mastAccount");
+            if (mastAccount) mastAccount.textContent = signed ? (displayName || "Мой аккаунт") : "Войти";
             var openBtnLabel = document.getElementById("authOpenBtnLabel");
             if (openBtnLabel) openBtnLabel.textContent = signed ? (displayName || "Мой аккаунт") : "Мой аккаунт";
+
+            var mastIcon = document.getElementById("mastAccountIcon");
+            var mastAvatar = document.getElementById("mastAccountAvatar");
+            var mastAvatarImg = document.getElementById("mastAccountAvatarImg");
+            var mastAvatarInitials = document.getElementById("mastAccountAvatarInitials");
+            if (mastIcon) mastIcon.style.display = signed ? "none" : "";
+            if (mastAvatar) {
+                mastAvatar.style.display = signed ? "inline-flex" : "none";
+                if (signed) {
+                    renderAvatar(mastAvatarImg, mastAvatarInitials, user.avatar_url, displayName);
+                } else if (mastAvatarImg) {
+                    mastAvatarImg.onerror = null;
+                    mastAvatarImg.removeAttribute("src");
+                    mastAvatarImg.style.display = "none";
+                }
+            }
+
+            var openBtnIcon = document.getElementById("authOpenBtnIcon");
+            var openBtnAvatar = document.getElementById("authOpenBtnAvatar");
+            var openBtnAvatarImg = document.getElementById("authOpenBtnAvatarImg");
+            var openBtnAvatarInitials = document.getElementById("authOpenBtnAvatarInitials");
+            if (openBtnIcon) openBtnIcon.style.display = signed ? "none" : "";
+            if (openBtnAvatar) {
+                openBtnAvatar.style.display = signed ? "inline-flex" : "none";
+                if (signed) {
+                    renderAvatar(openBtnAvatarImg, openBtnAvatarInitials, user.avatar_url, displayName);
+                } else if (openBtnAvatarImg) {
+                    openBtnAvatarImg.onerror = null;
+                    openBtnAvatarImg.removeAttribute("src");
+                    openBtnAvatarImg.style.display = "none";
+                }
+            }
+
+            var dockIcon = document.getElementById("dockProfileIcon");
+            var dockAvatar = document.getElementById("dockProfileAvatar");
+            var dockAvatarImg = document.getElementById("dockProfileAvatarImg");
+            var dockAvatarInitials = document.getElementById("dockProfileAvatarInitials");
+            if (dockIcon) dockIcon.style.display = signed ? "none" : "";
+            if (dockAvatar) {
+                dockAvatar.style.display = signed ? "inline-flex" : "none";
+                if (signed) {
+                    renderAvatar(dockAvatarImg, dockAvatarInitials, user.avatar_url, displayName);
+                } else if (dockAvatarImg) {
+                    dockAvatarImg.onerror = null;
+                    dockAvatarImg.removeAttribute("src");
+                    dockAvatarImg.style.display = "none";
+                }
+            }
 
             var statusLine = document.getElementById("authStatusLine");
             if (statusLine) {
@@ -2022,15 +2111,7 @@
 
                     var avatarImg = document.getElementById("authProfileAvatarImg");
                     var avatarInitials = document.getElementById("authProfileAvatarInitials");
-                    if (user.avatar_url && typeof user.avatar_url === "string" && user.avatar_url.startsWith("https://")) {
-                        avatarImg.src = user.avatar_url;
-                        avatarImg.style.display = "block";
-                        avatarInitials.style.display = "none";
-                    } else {
-                        avatarImg.style.display = "none";
-                        avatarInitials.style.display = "block";
-                        avatarInitials.textContent = getProfileInitials(displayName);
-                    }
+                    renderAvatar(avatarImg, avatarInitials, user.avatar_url, displayName);
 
                     var badges = document.getElementById("authProfileBadges");
                     if (badges) {
@@ -2195,8 +2276,21 @@
             }
         }
         async function logoutForestFair() {
-            try { await ForestFairAuth.logout(); setAuthUi(null); openAuthModal(); }
-            catch(e){document.getElementById("authModalMessage").textContent=e.message||"Ошибка выхода.";}
+            var b = document.getElementById("authLogoutBtn");
+            if (b && b.disabled) return;
+            if (b) b.disabled = true;
+            try {
+                await ForestFairAuth.logout();
+                setAuthUi(null);
+                openAuthModal();
+            } catch (e) {
+                var m = document.getElementById("authModalMessage");
+                if (m) {
+                    m.textContent = (e && e.message) || "Ошибка выхода. Попробуйте ещё раз.";
+                }
+            } finally {
+                if (b) b.disabled = false;
+            }
         }
         async function restoreAuthState() {
             var tgWebApp = getTelegramWebApp();

@@ -82,7 +82,7 @@ def set_session_cookie(
         response.set_cookie(
             SESSION_COOKIE_NAME,
             token,
-            max_age=max(60, int(max_age)),
+            max_age=max(0, int(max_age)),
             path="/",
             secure=True,
             httponly=True,

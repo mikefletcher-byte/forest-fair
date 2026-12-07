@@ -14,6 +14,7 @@ from auth_api import (
     SESSION_COOKIE_NAME,
     generate_csrf_token,
     get_authenticated_session,
+    set_session_cookie,
     validate_csrf_token,
 )
 from auth_store import AuthStore
@@ -180,6 +181,77 @@ class PersistentAuthBackendTests(AioHTTPTestCase):
         self.assertEqual(resp.status, 200)
         self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "https://forest-fair.ru")
         self.assertEqual(resp.headers.get("Access-Control-Allow-Credentials"), "true")
+
+    async def test_cors_credentials_for_github_pages_origin(self):
+        _user_id, token, _csrf = self.create_user_and_session()
+        resp = await self.client.get(
+            "/api/auth/me",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Origin": "https://mikefletcher-byte.github.io",
+            },
+        )
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "https://mikefletcher-byte.github.io")
+        self.assertEqual(resp.headers.get("Access-Control-Allow-Credentials"), "true")
+
+    async def test_cors_options_preflight_allows_csrf_header(self):
+        resp = await self.client.options(
+            "/api/auth/me",
+            headers={
+                "Origin": "https://mikefletcher-byte.github.io",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Content-Type, X-CSRF-Token",
+            },
+        )
+        self.assertEqual(resp.status, 200)
+        allow_headers = resp.headers.get("Access-Control-Allow-Headers", "")
+        self.assertIn("X-CSRF-Token", allow_headers)
+        self.assertEqual(resp.headers.get("Access-Control-Allow-Credentials"), "true")
+
+    def test_storefront_auth_client_no_token_storage(self):
+        content = Path("auth-client.js").read_text(encoding="utf-8")
+        self.assertIn("sessionStorage.removeItem(TOKEN_KEY)", content)
+        self.assertNotIn("sessionStorage.setItem(TOKEN_KEY", content)
+        self.assertIn("credentials: \"include\"", content)
+
+    def test_storefront_avatar_https_validation(self):
+        content = Path("index.htm").read_text(encoding="utf-8")
+        self.assertIn("function isSafeHttpsAvatarUrl(url)", content)
+        self.assertIn('parsed.protocol === "https:"', content)
+        self.assertNotIn('avatarUrl.startsWith("http://")', content)
+
+    def test_cookie_lifetime_never_exceeds_remaining_session(self):
+        class RecordingResponse:
+            def __init__(self):
+                self.cookie = None
+            def set_cookie(self, name, value, **kwargs):
+                self.cookie = (name, value, kwargs)
+
+        def check(remaining, expected):
+            resp = RecordingResponse()
+            set_session_cookie(resp, "test-token", remaining)
+            self.assertIsNotNone(resp.cookie)
+            assert resp.cookie is not None
+            self.assertEqual(resp.cookie[0], SESSION_COOKIE_NAME)
+            self.assertEqual(resp.cookie[1], "test-token")
+            self.assertEqual(resp.cookie[2]["max_age"], expected)
+            self.assertTrue(resp.cookie[2]["secure"])
+            self.assertTrue(resp.cookie[2]["httponly"])
+            self.assertEqual(resp.cookie[2]["samesite"], "Lax")
+
+        check(15, 15)
+        check(1, 1)
+        check(0, 0)
+        check(-10, 0)
+        check(3600, 3600)
+
+        # Default 30 days
+        default_resp = RecordingResponse()
+        set_session_cookie(default_resp, "test-token")
+        self.assertIsNotNone(default_resp.cookie)
+        assert default_resp.cookie is not None
+        self.assertEqual(default_resp.cookie[2]["max_age"], 30 * 24 * 60 * 60)
 
 
 if __name__ == "__main__":
