@@ -21,6 +21,7 @@ import jwt
 from aiohttp import web
 
 from auth_store import AuthStore, IdentityAlreadyLinked, InactiveUser
+from auth_api import generate_csrf_token, set_session_cookie
 
 
 ISSUER = "https://oauth.telegram.org"
@@ -399,6 +400,10 @@ async def handle_telegram_oidc_callback(request: web.Request) -> web.Response:
         user_id, _created = auth_store.get_or_create_user_for_telegram_oidc(
             claims["id"], claims["sub"]
         )
+        display_name = claims.get("name") or claims.get("preferred_username")
+        picture = claims.get("picture")
+        if display_name or picture:
+            auth_store.save_user_profile(user_id, display_name=display_name, avatar_url=picture)
         ticket = auth_store.create_login_ticket(user_id)
         raise web.HTTPFound(client.frontend_redirect(ticket=ticket))
     except web.HTTPException:
@@ -436,16 +441,23 @@ async def handle_telegram_oidc_exchange(request: web.Request) -> web.Response:
                 headers=_response_headers(request),
             )
         session_id, token, expires_at = session
-        return web.json_response(
+        active_session = auth_store.get_session(token)
+        user_id = active_session["user_id"] if active_session else 0
+        profile = auth_store.get_user_profile(user_id) if user_id else {"user_id": user_id}
+        csrf_token = generate_csrf_token(active_session.get("token_hash", "")) if active_session else ""
+        resp = web.json_response(
             {
                 "ok": True,
                 "token": token,
                 "expires_at": expires_at,
-                "user": {"user_id": auth_store.get_session(token)["user_id"]},
+                "user": profile,
                 "session_id": session_id,
+                "csrf_token": csrf_token,
             },
             headers=_response_headers(request),
         )
+        set_session_cookie(resp, token, expires_at - int(time.time()))
+        return resp
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
         return web.json_response(
             {"ok": False, "error": "invalid_request"},

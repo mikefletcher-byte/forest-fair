@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 
 from aiohttp import web
 
+from auth_api import generate_csrf_token, set_session_cookie
 from auth_email import EmailCodeRateLimited
 from auth_store import AuthStore, InactiveUser
 from email_smtp import send_email_code
@@ -131,17 +133,24 @@ async def handle_email_code_verify(request: web.Request) -> web.Response:
         )
 
     user_id, created, session_id, token, expires_at = session
-    return _response(
+    auth_store: AuthStore = request.app["auth_store"]
+    active_session = auth_store.get_session(token)
+    profile = auth_store.get_user_profile(user_id)
+    csrf_token = generate_csrf_token(active_session.get("token_hash", "")) if active_session else ""
+    resp = _response(
         request,
         {
             "ok": True,
             "token": token,
             "expires_at": expires_at,
-            "user": {"user_id": user_id},
+            "user": profile,
             "account_created": created,
             "session_id": session_id,
+            "csrf_token": csrf_token,
         },
     )
+    set_session_cookie(resp, token, expires_at - int(time.time()))
+    return resp
 
 
 def register_email_auth_routes(app: web.Application) -> None:

@@ -1,5 +1,5 @@
 -- Forest Fair unified authentication schema
--- Schema version 4 (unified auth and persistent shopping carts).
+-- Schema version 5 (unified auth, persistent shopping carts, and user profiles).
 -- Applied additively; this file does not modify or delete production records.
 -- Timestamps are Unix seconds in UTC.
 
@@ -140,5 +140,12 @@ CREATE TABLE IF NOT EXISTS shopping_cart_merges (
     user_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE
 );
 
-PRAGMA user_version = 4;
+CREATE TABLE IF NOT EXISTS user_profiles (
+    user_id INTEGER PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    display_name TEXT,
+    avatar_url TEXT,
+    updated_at INTEGER NOT NULL
+);
+
+PRAGMA user_version = 5;
 COMMIT;

@@ -328,7 +328,7 @@ class AuthStore:
             row = conn.execute(
                 """
                 SELECT s.id AS session_id, s.user_id, s.created_at, s.expires_at,
-                       s.device_label, u.is_active
+                       s.device_label, u.is_active, s.token_hash
                 FROM sessions AS s
                 JOIN users AS u ON u.user_id = s.user_id
                 WHERE s.token_hash = ? AND s.revoked_at IS NULL
@@ -764,3 +764,108 @@ class AuthStore:
                 """,
                 (user_id, event_type, provider, int(time.time()), details_json),
             )
+
+    def save_user_profile(
+        self,
+        user_id: int,
+        display_name: str | None = None,
+        avatar_url: str | None = None,
+    ) -> dict[str, Any]:
+        """Save or update sanitized visual profile for a user."""
+        user_id = int(user_id)
+        cleaned_name: str | None = None
+        if display_name is not None:
+            cleaned_name = " ".join(str(display_name).split())[:100].strip()
+            if not cleaned_name:
+                cleaned_name = None
+
+        cleaned_avatar: str | None = None
+        if avatar_url is not None:
+            raw_url = str(avatar_url).strip()
+            if raw_url.startswith("https://") and len(raw_url) <= 500:
+                cleaned_avatar = raw_url
+
+        now = int(time.time())
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            user = conn.execute(
+                "SELECT user_id FROM users WHERE user_id = ?", (user_id,)
+            ).fetchone()
+            if not user:
+                raise AuthStoreError("User not found")
+
+            existing = conn.execute(
+                "SELECT display_name, avatar_url FROM user_profiles WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+
+            if existing is None:
+                conn.execute(
+                    """
+                    INSERT INTO user_profiles (user_id, display_name, avatar_url, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (user_id, cleaned_name, cleaned_avatar, now),
+                )
+            else:
+                final_name = cleaned_name if cleaned_name is not None else existing["display_name"]
+                final_avatar = cleaned_avatar if cleaned_avatar is not None else existing["avatar_url"]
+                conn.execute(
+                    """
+                    UPDATE user_profiles
+                    SET display_name = ?, avatar_url = ?, updated_at = ?
+                    WHERE user_id = ?
+                    """,
+                    (final_name, final_avatar, now, user_id),
+                )
+            conn.commit()
+
+        return self.get_user_profile(user_id)
+
+    def get_user_profile(self, user_id: int) -> dict[str, Any]:
+        """Return user profile with safe fallback display name and linked providers."""
+        user_id = int(user_id)
+        with self._connect() as conn:
+            profile_row = conn.execute(
+                "SELECT display_name, avatar_url FROM user_profiles WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            link_rows = conn.execute(
+                "SELECT provider, provider_id FROM auth_links WHERE user_id = ? ORDER BY id ASC",
+                (user_id,),
+            ).fetchall()
+
+        display_name = profile_row["display_name"] if profile_row else None
+        avatar_url = profile_row["avatar_url"] if profile_row else None
+        providers = []
+        email_identity = None
+        telegram_identity = None
+        vk_identity = None
+
+        for row in link_rows:
+            p = row["provider"]
+            if p not in providers:
+                providers.append(p)
+            if p == "email" and email_identity is None:
+                email_identity = row["provider_id"]
+            elif p == "telegram" and telegram_identity is None:
+                telegram_identity = row["provider_id"]
+            elif p == "vk" and vk_identity is None:
+                vk_identity = row["provider_id"]
+
+        if not display_name:
+            if email_identity:
+                display_name = email_identity
+            elif telegram_identity:
+                display_name = f"Telegram #{telegram_identity}"
+            elif vk_identity:
+                display_name = f"VK #{vk_identity}"
+            else:
+                display_name = f"ID #{user_id}"
+
+        return {
+            "user_id": user_id,
+            "display_name": display_name,
+            "avatar_url": avatar_url,
+            "providers": providers,
+        }

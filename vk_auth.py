@@ -142,6 +142,14 @@ async def handle_vk_auth_callback(request: web.Request) -> web.Response:
         if not isinstance(vk_id, (str, int)) or not str(vk_id).isdigit() or int(vk_id) <= 0:
             fail("login_failed")
         user_id, _ = store.get_or_create_user_for_identity("vk", str(vk_id))
+        if isinstance(user, dict):
+            vk_first = user.get("first_name")
+            vk_last = user.get("last_name")
+            vk_name_parts = [p for p in (vk_first, vk_last) if p]
+            vk_display_name = " ".join(vk_name_parts) if vk_name_parts else None
+            vk_avatar = user.get("avatar")
+            if vk_display_name or vk_avatar:
+                store.save_user_profile(user_id, display_name=vk_display_name, avatar_url=vk_avatar)
         ticket = store.create_login_ticket(user_id)
         response = web.Response(
             status=302, headers={"Location": FRONTEND_URL + "#vk_ticket=" + ticket}
