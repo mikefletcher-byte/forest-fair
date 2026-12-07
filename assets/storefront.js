@@ -135,11 +135,143 @@ function closeContactSheet() {
         if (event.shiftKey && (document.activeElement === first || !elements.includes(document.activeElement))) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
+    let activeCard = null;
+
+    function isMobileMode() {
+        return window.matchMedia("(max-width: 768px)").matches ||
+               window.matchMedia("(pointer: coarse)").matches ||
+               !window.matchMedia("(hover: hover)").matches;
+    }
+
+    function collapseCard(card) {
+        if (!card || card.classList.contains("editing")) return;
+        card.classList.remove("expanded", "active");
+        const btn = card.querySelector(".card-title");
+        if (btn) btn.setAttribute("aria-expanded", "false");
+    }
+
+    function expandCard(card) {
+        if (!card) return;
+        card.classList.add("expanded", "active");
+        const btn = card.querySelector(".card-title");
+        if (btn) btn.setAttribute("aria-expanded", "true");
+    }
+
+    function collapseOtherCards(keepCard) {
+        const grid = document.getElementById("catalogGrid");
+        if (!grid) return;
+        const allCards = grid.querySelectorAll(".card");
+        for (const c of allCards) {
+            if (c !== keepCard) collapseCard(c);
+        }
+    }
+
+    function updateScrollCards() {
+        if (!isMobileMode()) return;
+        const grid = document.getElementById("catalogGrid");
+        if (!grid) return;
+        const cards = Array.from(grid.querySelectorAll(".card"));
+        if (!cards.length) return;
+
+        const gridRect = grid.getBoundingClientRect();
+        if (gridRect.bottom < 80 || gridRect.top > window.innerHeight - 80) {
+            if (activeCard && !activeCard.classList.contains("editing")) {
+                collapseCard(activeCard);
+                activeCard = null;
+            }
+            return;
+        }
+
+        const focalY = window.innerHeight * 0.45;
+        let bestCard = null;
+        let bestDist = Infinity;
+
+        for (const card of cards) {
+            const rect = card.getBoundingClientRect();
+            if (rect.bottom < 60 || rect.top > window.innerHeight - 60) continue;
+            const cardCenter = rect.top + rect.height / 2;
+            const dist = Math.abs(cardCenter - focalY);
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestCard = card;
+            }
+        }
+
+        if (!bestCard) return;
+
+        if (activeCard && activeCard !== bestCard && cards.includes(activeCard)) {
+            const curRect = activeCard.getBoundingClientRect();
+            const curCenter = curRect.top + curRect.height / 2;
+            const curDist = Math.abs(curCenter - focalY);
+            if (curDist < window.innerHeight * 0.35 && bestDist >= curDist - 45) {
+                return;
+            }
+        }
+
+        if (bestCard !== activeCard) {
+            if (activeCard && !activeCard.classList.contains("editing")) {
+                collapseCard(activeCard);
+            }
+            activeCard = bestCard;
+            expandCard(bestCard);
+        }
+    }
+
+    function setupCardInteractions(card) {
+        if (!card || card._interactionsBound) return;
+        card._interactionsBound = true;
+
+        card.addEventListener("mouseenter", () => {
+            if (isMobileMode()) return;
+            collapseOtherCards(card);
+            expandCard(card);
+            activeCard = card;
+        });
+
+        card.addEventListener("mouseleave", () => {
+            if (isMobileMode()) return;
+            collapseCard(card);
+            if (activeCard === card) activeCard = null;
+        });
+    }
+
+    function setupAllCards() {
+        const grid = document.getElementById("catalogGrid");
+        if (!grid) return;
+        const cards = grid.querySelectorAll(".card");
+        for (const card of cards) {
+            setupCardInteractions(card);
+        }
+        if (isMobileMode()) {
+            updateScrollCards();
+        }
+    }
+
+    window.StorefrontCards = {
+        setupCard: setupCardInteractions,
+        setupAll: setupAllCards,
+        updateScroll: updateScrollCards,
+        getActive: () => activeCard,
+        setActive: (c) => {
+            collapseOtherCards(c);
+            if (c) expandCard(c);
+            activeCard = c;
+        },
+        collapseAll: () => {
+            collapseOtherCards(null);
+            activeCard = null;
+        }
+    };
+
     let pending = false;
     window.addEventListener("scroll", () => {
         if (pending) return;
         pending = true;
-        requestAnimationFrame(() => { pending = false; updateDock(); });
+        requestAnimationFrame(() => {
+            pending = false;
+            updateDock();
+            updateScrollCards();
+        });
     }, {passive:true});
     function keyboardState() {
         document.body.classList.toggle("keyboard-open", document.activeElement?.matches("input,textarea") &&
