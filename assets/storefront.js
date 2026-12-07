@@ -247,6 +247,36 @@ function closeContactSheet() {
         }
     }
 
+    function handleModeOrResizeChange() {
+        if (!isMobileMode()) {
+            const grid = document.getElementById("catalogGrid");
+            if (!grid) return;
+            const cards = grid.querySelectorAll(".card");
+            for (const c of cards) {
+                if (!c.classList.contains("editing") && !c.matches(":hover")) {
+                    collapseCard(c);
+                    if (activeCard === c) activeCard = null;
+                }
+            }
+        } else {
+            updateScrollCards();
+        }
+    }
+
+    window.addEventListener("resize", handleModeOrResizeChange, {passive: true});
+    try {
+        const mqls = [
+            window.matchMedia("(max-width: 768px)"),
+            window.matchMedia("(pointer: coarse)"),
+            window.matchMedia("(hover: hover)")
+        ];
+        for (const mql of mqls) {
+            if (mql && mql.addEventListener) {
+                mql.addEventListener("change", handleModeOrResizeChange);
+            }
+        }
+    } catch (_) {}
+
     window.StorefrontCards = {
         setupCard: setupCardInteractions,
         setupAll: setupAllCards,

@@ -93,7 +93,8 @@ button { cursor: pointer; }
 .card-gradient-overlay { background: linear-gradient(0deg,#09170ff7 0%,#0d1b13d9 16%,#10221652 43%,transparent 66%); }
 .card .card-drawer { padding: 13px 15px; border: 0; background: transparent; backdrop-filter: none; }
 .card:not(.expanded):not(.editing):not(.active) .drawer-details { max-height: 0; opacity: 0; margin: 0; visibility: hidden; }
-.card.expanded .card-drawer,.card.editing .card-drawer,.card.active .card-drawer { background: #0d1e15f5; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.card.expanded .card-drawer,.card.editing .card-drawer,.card.active .card-drawer { background: #0d1e15f5; max-height: 100%; }
+.card.editing .card-drawer { overflow-y: auto; overscroll-behavior: contain; }
 .card.editing { min-height: 350px; }
 .card.editing .card-badge,.card.expanded .card-badge,.card.active .card-badge { z-index: 2; }
 .card.expanded .drawer-details,.card.active .drawer-details { max-height: 280px; opacity: 1; margin-top: 9px; visibility: visible; }
