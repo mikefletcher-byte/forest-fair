@@ -30,7 +30,10 @@
       const response=await fetch(apiBase+"/api/chat/"+path,{method:body===undefined?"GET":"POST",headers,body:body===undefined?undefined:JSON.stringify(body),credentials:"include",cache:"no-store",signal:requestController.signal});
       const data=await response.json().catch(()=>({})); if(expected!==epoch) throw new DOMException("Stale","AbortError");
       if(!response.ok){const e=new Error(data.error||"unavailable"); e.status=response.status;e.retryAfter=response.headers.get("Retry-After");e.messageId=data.message_id;
-        if(e.status===401 && window.ForestFairAuth && typeof ForestFairAuth.me==="function") ForestFairAuth.me().catch(()=>{});
+        if(e.status===401){
+          try{sessionStorage.removeItem("forestfair_session_token");}catch(_){}
+          if(window.ForestFairAuth && typeof ForestFairAuth.me==="function") ForestFairAuth.me().catch(()=>{});
+        }
         throw e;} return data;
     } catch(e) { if(timedOut && expected===epoch) throw new Error("timeout"); throw e; }
     finally {clearTimeout(timeout); if(requestController===controller && requestController.signal.aborted && expected===epoch) controller=new AbortController();}

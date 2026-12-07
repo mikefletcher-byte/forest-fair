@@ -1546,6 +1546,11 @@ body.keyboard-open .mobile-dock,body.keyboard-open .contact-fab { visibility: hi
         </div>
     </div>
 
+    <script>
+        if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+            window.FOREST_FAIR_API_BASE = location.origin;
+        }
+    </script>
     <script src="./auth-client.js?v=cart-1"></script>
     <script src="./cart-client.js?v=ui-2"></script>
     <script>/* Presentation helpers for the existing storefront actions. */

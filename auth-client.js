@@ -7,7 +7,15 @@
 (() => {
   "use strict";
 
-  const API_BASE = "https://api.forest-fair.ru";
+  const DEFAULT_API_BASE = "https://api.forest-fair.ru";
+  function getApiBase() {
+    try {
+      if (typeof window !== "undefined" && window.FOREST_FAIR_API_BASE) {
+        return window.FOREST_FAIR_API_BASE;
+      }
+    } catch (_) {}
+    return DEFAULT_API_BASE;
+  }
   const TOKEN_KEY = "forestfair_session_token";
   const SESSION_KEY = "forestfair_session_meta";
   const CSRF_KEY = "forestfair_csrf_token";
@@ -82,7 +90,7 @@
 
     let response;
     try {
-      response = await fetch(API_BASE + path, {
+      response = await fetch(getApiBase() + path, {
         ...options,
         headers,
         cache: "no-store",
@@ -134,11 +142,11 @@
   }
 
   function startTelegramOIDC() {
-    window.location.assign(API_BASE + "/api/auth/telegram/oidc/start");
+    window.location.assign(getApiBase() + "/api/auth/telegram/oidc/start");
   }
 
   function startVK() {
-    window.location.assign("https://api.forest-fair.ru/api/auth/vk/start");
+    window.location.assign(getApiBase() + "/api/auth/vk/start");
   }
 
   async function completeTelegramOIDCRedirect() {
@@ -247,14 +255,9 @@
   }
 
   async function logout() {
+    await request("/api/auth/logout", { method: "POST" });
     window.dispatchEvent(new Event("forestfair:session-ending"));
-    try {
-      await request("/api/auth/logout", { method: "POST" });
-    } catch (_) {
-      // Allow local session cleanup even if the backend is temporarily unreachable
-    } finally {
-      clearSession();
-    }
+    clearSession();
     return true;
   }
 
