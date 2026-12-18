@@ -224,6 +224,7 @@ def product_page(product_id: str, product: dict) -> str:
   <title>{escaped_title}</title>
   <meta name="description" content="{escaped_description}">
   <meta name="robots" content="index,follow">
+  <link rel="icon" type="image/png" sizes="120x120" href="/favicon.png">
   <link rel="canonical" href="{url}">
   <meta property="og:type" content="product">
   <meta property="og:title" content="{escaped_title}">
