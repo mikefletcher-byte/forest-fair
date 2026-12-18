@@ -78,6 +78,7 @@ def section_page(slug, catalog, seo_content, base_url, format_weight):
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{title}</title>
   <meta name="description" content="{text}">
+  <link rel="icon" type="image/png" sizes="120x120" href="/favicon.png">
   <link rel="canonical" href="{url}">
   <meta property="og:type" content="website">
   <meta property="og:title" content="{title}">
