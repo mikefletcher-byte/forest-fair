@@ -3,14 +3,16 @@
 
 from __future__ import annotations
 
-import html
+import base64
+import re
 import json
 import sys
 from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
-from categories import DELIVERY, PRODUCT_DETAILS, SECTIONS, section_page
+from categories import ITEMS, SECTIONS
+from pages import product_page, section_page, home_page
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_URL = "https://forest-fair.ru"
@@ -24,8 +26,6 @@ SEO_CONTENT = {
         "alt": "Свежие лисички, 1-й сорт",
         "description": "Свежие лисички 1-го сорта из каталога Forest Fair в Томске. На странице указаны базовая фасовка и цена; актуальное наличие можно уточнить при оформлении заказа.",
         "category": "Грибы",
-        "intro": "Свежие лисички первого сорта. Базовая фасовка — 1 кг.",
-        "unit": "kg",
     },
     "chanterelle_2": {
         "slug": "lisichki-svezhie-2-sort",
@@ -33,8 +33,6 @@ SEO_CONTENT = {
         "alt": "Свежие лисички, 2-й сорт",
         "description": "Свежие лисички 2-го сорта из каталога Forest Fair в Томске. На странице указаны базовая фасовка и цена; актуальное наличие можно уточнить при оформлении заказа.",
         "category": "Грибы",
-        "intro": "Свежие лисички второго сорта. Базовая фасовка — 1 кг.",
-        "unit": "kg",
     },
     "gaba_tea": {
         "slug": "gaba-rubinovaya",
@@ -42,8 +40,6 @@ SEO_CONTENT = {
         "alt": "Чай Габба Рубиновая",
         "description": "Габба Рубиновая — чай из каталога Forest Fair. Базовая фасовка — 50 г; заказ и уточнение наличия доступны в каталоге магазина.",
         "category": "Чай",
-        "intro": "Чай Габба Рубиновая. Базовая фасовка — 50 г.",
-        "unit": "g",
     },
     "gaba_topaz": {
         "slug": "gaba-topaz",
@@ -51,8 +47,6 @@ SEO_CONTENT = {
         "alt": "Чай Габба Топаз",
         "description": "Габба Топаз — чай из каталога Forest Fair. Базовая фасовка — 50 г; заказ и уточнение наличия доступны в каталоге магазина.",
         "category": "Чай",
-        "intro": "Чай Габба Топаз. Базовая фасовка — 50 г.",
-        "unit": "g",
     },
     "gaba_diamond": {
         "slug": "gaba-brilliant",
@@ -60,8 +54,6 @@ SEO_CONTENT = {
         "alt": "Чай Габба Бриллиант",
         "description": "Габба Бриллиант — чай из каталога Forest Fair. Базовая фасовка — 50 г; заказ и уточнение наличия доступны в каталоге магазина.",
         "category": "Чай",
-        "intro": "Чай Габба Бриллиант. Базовая фасовка — 50 г.",
-        "unit": "g",
     },
     "puer_tea": {
         "slug": "puer-korolevskiy",
@@ -69,8 +61,6 @@ SEO_CONTENT = {
         "alt": "Чай Пуэр Королевский",
         "description": "Пуэр Королевский — чай из каталога Forest Fair. Базовая фасовка — 50 г; заказ и уточнение наличия доступны в каталоге магазина.",
         "category": "Чай",
-        "intro": "Чай Пуэр Королевский. Базовая фасовка — 50 г.",
-        "unit": "g",
     },
     "puer_xiatuo": {
         "slug": "puer-sya-tuo",
@@ -78,8 +68,6 @@ SEO_CONTENT = {
         "alt": "Чай Пуэр Ся-То",
         "description": "Пуэр Ся-То — чай из каталога Forest Fair. Базовая фасовка — 50 г; заказ и уточнение наличия доступны в каталоге магазина.",
         "category": "Чай",
-        "intro": "Чай Пуэр Ся-То. Базовая фасовка — 50 г.",
-        "unit": "g",
     },
     "lion_mane_1kg": {
         "slug": "mitseliy-ezhovika",
@@ -87,8 +75,6 @@ SEO_CONTENT = {
         "alt": "Мицелий ежовика, розничная фасовка",
         "description": "Мицелий ежовика российского производства из каталога Forest Fair. Страница содержит сведения о базовой фасовке и цене; характеристики и маркировку сверяйте с информацией на упаковке.",
         "category": "Мицелий",
-        "intro": "Мицелий ежовика российского производства. Базовая фасовка — 100 г.",
-        "unit": "g",
     },
     "lion_mane": {
         "slug": "mitseliy-ezhovika-optom",
@@ -96,8 +82,6 @@ SEO_CONTENT = {
         "alt": "Мицелий ежовика, оптовая фасовка",
         "description": "Оптовая позиция мицелия ежовика российского производства из каталога Forest Fair. Базовая фасовка — 10 кг; характеристики и маркировку сверяйте с информацией на упаковке.",
         "category": "Мицелий",
-        "intro": "Оптовая позиция мицелия ежовика российского производства. Базовая фасовка — 10 кг.",
-        "unit": "kg",
     },
     "taiga_herbs": {
         "slug": "taezhnyy-sbor-trav",
@@ -105,8 +89,6 @@ SEO_CONTENT = {
         "alt": "Таёжный сбор трав",
         "description": "Таёжный сбор трав из каталога Forest Fair. Базовая фасовка — 50 г; состав и рекомендации по использованию указаны на маркировке товара.",
         "category": "Травяные сборы",
-        "intro": "Таёжный сбор трав. Базовая фасовка — 50 г.",
-        "unit": "g",
     },
 }
 
@@ -160,109 +142,48 @@ def market_yml(catalog: dict) -> str:
     lines.extend(["    </offers>", "  </shop>", "</yml_catalog>", ""])
     return "\n".join(lines)
 
-def product_page(product_id: str, product: dict) -> str:
-    info = SEO_CONTENT[product_id]
-    name = product["title"]
-    slug = info["slug"]
-    url = f"{BASE_URL}/products/{slug}/"
-    image_url = f"{BASE_URL}/{info['image']}"
-    title = f"{name} — Forest Fair, Томск"
-    description = info["description"]
-    grams = int(product["baseGrams"])
-    price = int(product["basePrice"])
-    availability = "https://schema.org/InStock" if product.get("available", False) else "https://schema.org/OutOfStock"
-    size = format_weight(grams)
-    price_spec = {
-        "@type": "UnitPriceSpecification",
-        "price": price,
-        "priceCurrency": "RUB",
-        "referenceQuantity": {"@type": "QuantitativeValue", "value": grams, "unitCode": "GRM"},
-    }
-    structured = {
-        "@context": "https://schema.org",
-        "@type": "Product",
-        "name": name,
-        "description": description,
-        "image": [image_url],
-        "category": info["category"],
-        "brand": {"@type": "Brand", "name": "Forest Fair"},
-        "offers": {
-            "@type": "Offer",
-            "url": url,
-            "price": f"{price:.2f}",
-            "priceCurrency": "RUB",
-            "availability": availability,
-            "priceSpecification": price_spec,
-        },
-    }
-    crumbs = {
-        "@context": "https://schema.org",
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-            {"@type": "ListItem", "position": 1, "name": "Главная", "item": f"{BASE_URL}/"},
-            {"@type": "ListItem", "position": 2, "name": name, "item": url},
-        ],
-    }
-    data = json.dumps([structured, crumbs], ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    escaped_title = html.escape(title, quote=True)
-    escaped_description = html.escape(description, quote=True)
-    escaped_name = html.escape(name)
-    escaped_category = html.escape(info["category"])
-    escaped_intro = html.escape(PRODUCT_DETAILS.get(product_id, info["intro"]))
-    section_links = "".join(
-        f'<li><a href="/catalog/{slug}/">{html.escape(section[0])}</a></li>'
-        for slug, section in SECTIONS.items() if product_id in section[2]
-    )
-    escaped_image = html.escape("/" + info["image"], quote=True)
-    escaped_alt = html.escape(info["alt"], quote=True)
-    price_text = f"{price:,}".replace(",", " ")
-    return f"""<!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{escaped_title}</title>
-  <meta name="description" content="{escaped_description}">
-  <meta name="robots" content="index,follow">
-  <link rel="icon" type="image/png" sizes="120x120" href="/favicon.png">
-  <link rel="canonical" href="{url}">
-  <meta property="og:type" content="product">
-  <meta property="og:title" content="{escaped_title}">
-  <meta property="og:description" content="{escaped_description}">
-  <meta property="og:url" content="{url}">
-  <meta property="og:image" content="{image_url}">
-  <link rel="stylesheet" href="../../seo-pages.css">
-  <script type="application/ld+json">{data}</script>
-</head>
-<body class="product-document">
-  <main class="product-page">
-    <nav class="breadcrumbs" aria-label="Хлебные крошки"><a href="/">Forest Fair</a><span aria-hidden="true">/</span><span>{escaped_name}</span></nav>
-    <article>
-      <p class="eyebrow">{escaped_category} · Forest Fair · Томск</p>
-      <h1>{escaped_name}</h1>
-      <div class="product-layout">
-        <img class="product-image" src="{escaped_image}" alt="{escaped_alt}" width="900" height="900">
-        <div class="product-copy">
-          <p class="intro">{escaped_intro}</p>
-          <p class="price">{price_text} ₽ <span>за {size}</span></p>
-          <p class="availability">{'В каталоге отмечено в наличии' if product.get('available', False) else 'Сейчас позиция недоступна'}.</p>
-          <a class="button" href="/#catalogGrid">Перейти в каталог</a>
-        </div>
-      </div>
-      <h2>Доставка и самовывоз</h2>
-      <p>{html.escape(DELIVERY)}</p>
-      <p class="note">Цена и наличие могут изменяться. Перед заказом сверяйте сведения в каталоге и на маркировке товара.</p>
-      <nav aria-label="Разделы каталога"><ul>{section_links}</ul></nav>
-    </article>
-    <footer><a href="/">Forest Fair — сибирская таёжная лавка в Томске</a></footer>
-  </main>
-</body>
-</html>
-"""
+def storefront_data(source, catalog):
+    """Reuse the exact thumbnails and weights shipped by the storefront."""
+    if ITEMS.keys() != SEO_CONTENT.keys():
+        raise ValueError("Check product allowlist against SEO_CONTENT")
+    images = {}
+    for key in ITEMS:
+        match = re.search(r'id: "' + re.escape(key) + r'",\s+title: [^}]+', source)
+        if not match:
+            raise ValueError(f"No storefront record for {key}")
+        row = match[0]
+        product = catalog[key]
+        # A missing flag is a visible item in renderCatalog().
+        visible = not re.search(r"\bavailable:\s*false\b", row)
+        if product.get("available") is not visible:
+            raise ValueError(f"Inconsistent availability for {key}")
+        for field in ("baseGrams", "basePrice", "minGrams"):
+            value = int(re.search(rf"{field}: (\d+)", row)[1])
+            if product[field] != value:
+                raise ValueError(f"Inconsistent {field} for {key}")
+        sizes = json.loads(re.search(r"presets: (\[[^\]]+\])", row)[1])
+        if product["baseGrams"] not in sizes or min(sizes) < product["minGrams"]:
+            raise ValueError(f"Invalid sizes for {key}")
+        product["sizes"] = sizes
+        images[key] = base64.b64decode(re.search(r'img: "data:image/jpeg;base64,([^"]+)"', row)[1], validate=True)
+    return images
+
 
 def main() -> None:
     catalog_path = ROOT / "order_catalog.json"
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    home = ROOT / "index.html"
+    source = home.read_text(encoding="utf-8")
+    images = storefront_data(source, catalog)
+    for document in (home, ROOT / "index.htm"):
+        original = document.read_bytes().decode("utf-8")
+        updated = home_page(original, BASE_URL)
+        if updated != original:
+            document.write_bytes(updated.encode("utf-8"))
+    thumb_dir = ROOT / "assets" / "catalog"
+    thumb_dir.mkdir(exist_ok=True)
+    for key, data in images.items():
+        (thumb_dir / f"{key}.jpg").write_bytes(data)
     pages = []
     for product_id, info in SEO_CONTENT.items():
         product = catalog.get(product_id)
@@ -271,14 +192,14 @@ def main() -> None:
         slug = info["slug"]
         output = ROOT / "products" / slug / "index.html"
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(product_page(product_id, product), encoding="utf-8", newline="\n")
+        output.write_text(product_page(product_id, catalog, SEO_CONTENT, BASE_URL), encoding="utf-8", newline="\n")
         pages.append(f"{BASE_URL}/products/{slug}/")
 
     for slug in SECTIONS:
         output = ROOT / "catalog" / slug / "index.html"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(
-            section_page(slug, catalog, SEO_CONTENT, BASE_URL, format_weight),
+            section_page(slug, catalog, SEO_CONTENT, BASE_URL),
             encoding="utf-8", newline="\n",
         )
         pages.append(f"{BASE_URL}/catalog/{slug}/")
