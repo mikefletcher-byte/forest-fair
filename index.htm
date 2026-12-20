@@ -1021,7 +1021,7 @@
             <button type="button" id="cartOpenBtn" class="install-pwa-btn" onclick="openCart()">
                 <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#basket"></use></svg> Корзина <span id="cartBadge" class="cart-badge">0</span>
             </button>
-            <button id="pwaInstallBtn" class="install-pwa-btn" onclick="installPWA()">
+            <button type="button" id="pwaInstallBtn" class="install-pwa-btn" onclick="installPWA()">
                 <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#install"></use></svg> <span>Установить приложение</span>
             </button>
             <button id="myOrdersBtn" class="my-orders-btn" onclick="openMyOrdersModal()">
@@ -1244,10 +1244,14 @@
         <div class="modal-box" style="text-align: center;">
             <div class="modal-title"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#install"></use></svg> Установка Forest Fair</div>
             <div id="pwaModalText" style="font-size: 13.5px; color: var(--text-main); line-height: 1.5; margin: 12px 0 18px;"></div>
-            <div id="pwaOpenBrowserWrap" style="margin-bottom: 10px; display: none;">
-                <button type="button" class="modal-submit-btn" style="width: 100%;" onclick="openExternalBrowser()">
-                    <svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#globe"></use></svg> Открыть в браузере (Chrome / Safari)
-                </button>
+            <button type="button" id="pwaConfirm" class="modal-submit-btn" style="width:100%; margin-bottom:10px" hidden onclick="installPWA()">Установить приложение</button>
+            <div id="pwaOpenBrowserWrap" hidden>
+                <div id="pwaTelegramHint" style="font-size:13px; margin-bottom:8px" hidden>Если магазин открыт в Telegram, перейдите в браузер.</div>
+                <a id="pwaBrowser" href="https://forest-fair.ru/?install=1" target="_blank" rel="noopener noreferrer"
+                   class="modal-submit-btn" style="display:block; text-decoration:none" onclick="openExternalBrowser(event)">Открыть в браузере</a>
+                <div id="pwaStatus" role="status" style="font-size:13px; margin:10px 0"></div>
+                <input id="pwaUrl" class="form-input" style="margin-bottom:10px" aria-label="Адрес для установки" readonly hidden onclick="this.select()">
+                <button type="button" class="modal-back-btn" style="width:100%; margin-bottom:10px" onclick="copyPwaUrl()">Скопировать ссылку</button>
             </div>
             <button type="button" class="modal-back-btn" style="width: 100%;" onclick="closePwaModal()">Понятно</button>
         </div>
@@ -1311,6 +1315,17 @@
 
         var deferredPrompt = null;
         var pwaBtn = document.getElementById('pwaInstallBtn');
+        var pwaModal = document.getElementById('pwaModal');
+        var pwaBrowser = document.getElementById('pwaBrowser');
+        var pwaStatus = document.getElementById('pwaStatus');
+        var pwaUrl = document.getElementById('pwaUrl');
+        var pwaIOS = /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        var pwaAndroid = /Android/i.test(navigator.userAgent);
+        var pwaLaunch = /[?#&]tgWebApp(Data|Platform|Version)=/.test(location.search + location.hash);
+        var pwaLanding = new URLSearchParams(location.search).get('install') === '1';
+        var pwaTriedBridge = false;
+        var pwaPromptSupported = false;
 
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', function() {
@@ -1326,11 +1341,18 @@
         }
 
         window.addEventListener('beforeinstallprompt', function(e) {
+            if (isStandalone || pwaIOS) return;
             e.preventDefault();
+            pwaPromptSupported = true;
             deferredPrompt = e;
-            if (pwaBtn && !isStandalone) {
-                pwaBtn.style.display = 'flex';
-            }
+            if (pwaModal.style.display === 'flex') showPwaHelp();
+        });
+
+        window.addEventListener('appinstalled', function() {
+            deferredPrompt = null;
+            isStandalone = true;
+            pwaBtn.style.display = 'none';
+            closePwaModal();
         });
 
         function updateMyOrdersButtonBadge() {
@@ -1418,52 +1440,111 @@
             document.getElementById('orderSuccessModal').style.display = 'none';
         }
 
-        function openExternalBrowser() {
-            var url = "https://forest-fair.ru/";
-            var webApp = getTelegramWebApp();
-            if (webApp && typeof webApp.openLink === "function") {
-                webApp.openLink(url);
+        function isPwaWebView() {
+            var app = getTelegramWebApp();
+            return pwaLaunch || window.TelegramWebviewProxy || (window.external && window.external.notify) ||
+                (window.chrome && window.chrome.webview) || /Telegram|; wv\)/i.test(navigator.userAgent) ||
+                (app && (app.initData || (app.platform && app.platform !== 'unknown')));
+        }
+
+        function showPwaHelp() {
+            var external = !deferredPrompt && isPwaWebView();
+            // Some desktop clients expose neither the launch parameters nor a JS bridge.
+            var manualExit = !external && !pwaLanding && !pwaPromptSupported && !pwaIOS;
+            var text = document.getElementById('pwaModalText');
+            document.getElementById('pwaConfirm').hidden = !deferredPrompt;
+            document.getElementById('pwaOpenBrowserWrap').hidden = !external && !manualExit;
+            document.getElementById('pwaTelegramHint').hidden = !manualExit;
+            pwaUrl.hidden = true;
+            pwaStatus.textContent = '';
+            pwaTriedBridge = false;
+            pwaBrowser.textContent = pwaIOS ? 'Открыть в Safari' : 'Открыть в браузере';
+
+            if (deferredPrompt) {
+                text.textContent = 'Нажмите «Установить приложение» и подтвердите установку Forest Fair.';
+            } else if (pwaIOS) {
+                text.innerHTML = (external ? 'Откройте магазин в <b>Safari</b>.<br>Нажмите ' : 'В Safari нажмите ') +
+                    '<b>«Поделиться»</b> (квадрат со стрелкой), затем <b>«На экран „Домой“»</b> и «Добавить».';
+            } else if (external) {
+                text.innerHTML = 'В ' + (pwaAndroid ? 'Chrome' : 'Chrome или Edge') +
+                    ' нажмите <b>«Установить приложение»</b> и подтвердите установку. Иконка откроет магазин напрямую.';
+            } else if (pwaAndroid) {
+                text.innerHTML = 'В Chrome откройте меню <b>⋮</b>, выберите <b>«Добавить на главный экран»</b>, затем «Установить».';
             } else {
-                window.open(url, '_blank');
+                text.innerHTML = 'В Chrome или Edge нажмите значок установки справа в адресной строке. ' +
+                    'Также можно выбрать установку сайта как приложения в меню браузера.';
+            }
+            pwaModal.style.display = 'flex';
+        }
+
+        // Send only the public install URL. Telegram launch data stays in the Mini App.
+        function requestPwaBrowser() {
+            var app = getTelegramWebApp();
+            var options = {};
+            if (pwaAndroid) options.try_browser = 'chrome';
+            if (pwaIOS) options.try_browser = 'safari';
+            var data = {url: pwaBrowser.href, ...options};
+            try {
+                if (app && typeof app.openLink === 'function' && (!app.isVersionAtLeast || app.isVersionAtLeast('6.1'))) {
+                    app.openLink(data.url, options);
+                } else if (window.TelegramWebviewProxy && window.TelegramWebviewProxy.postEvent) {
+                    window.TelegramWebviewProxy.postEvent('web_app_open_link', JSON.stringify(data));
+                } else if (window.external && window.external.notify) {
+                    window.external.notify(JSON.stringify({eventType: 'web_app_open_link', eventData: data}));
+                } else {
+                    return false;
+                }
+                return true;
+            } catch (_) {
+                return false;
             }
         }
 
-        function installPWA() {
+        function openExternalBrowser(event) {
+            // Keep the storefront's global link handler from sending the same request twice.
+            event.stopPropagation();
+            pwaStatus.textContent = 'Если браузер не открылся, скопируйте ссылку и вставьте её в ' +
+                (pwaIOS ? 'Safari.' : pwaAndroid ? 'Chrome.' : 'Chrome или Edge.');
+            // Telegram does not acknowledge the handoff. A retry uses the actual HTTPS link.
+            if (!pwaTriedBridge && isPwaWebView() && requestPwaBrowser()) event.preventDefault();
+            pwaTriedBridge = true;
+            pwaBrowser.textContent = 'Открыть в браузере ещё раз';
+        }
+
+        async function copyPwaUrl() {
+            try {
+                await navigator.clipboard.writeText(pwaBrowser.href);
+                pwaStatus.textContent = 'Ссылка скопирована. Вставьте её в адресную строку браузера.';
+            } catch (_) {
+                pwaUrl.value = pwaBrowser.href;
+                pwaUrl.hidden = false;
+                pwaUrl.focus();
+                pwaUrl.select();
+                pwaStatus.textContent = 'Скопируйте выделенный адрес и вставьте его в браузер.';
+            }
+        }
+
+        async function installPWA() {
+            if (isStandalone) return;
             if (deferredPrompt) {
-                deferredPrompt.prompt();
-                deferredPrompt.userChoice.then(function() {
-                    deferredPrompt = null;
-                });
+                var promptEvent = deferredPrompt;
+                deferredPrompt = null;
+                closePwaModal();
+                try {
+                    await promptEvent.prompt();
+                } catch (_) {
+                    showPwaHelp();
+                }
                 return;
             }
 
-            var webApp = getTelegramWebApp();
-            var isInsideTelegram = webApp && webApp.platform && webApp.platform !== 'unknown';
-            var modal = document.getElementById('pwaModal');
-            var textEl = document.getElementById('pwaModalText');
-            var browserBtnWrap = document.getElementById('pwaOpenBrowserWrap');
-            var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+            showPwaHelp();
+            if (!pwaIOS && isPwaWebView()) pwaBrowser.click();
+        }
 
-            if (isInsideTelegram) {
-                browserBtnWrap.style.display = 'block';
-                textEl.innerHTML = 
-                    "Чтобы иконка на рабочем столе открывала <b>сразу витрину магазина</b> (мимо чата):<br><br>" +
-                    "1. Нажмите зеленую кнопку ниже — витрина откроется в вашем браузере.<br>" +
-                    "2. Нажмите в ней <b>«Установить приложение»</b> — и на экране появится прямая иконка магазина!";
-            } else if (isIOS) {
-                browserBtnWrap.style.display = 'none';
-                textEl.innerHTML = 
-                    "Чтобы установить магазин на экран <b>iPhone / iPad</b>:<br><br>" +
-                    "1. Нажмите иконку <b>«Поделиться»</b> (квадрат со стрелкой внизу Safari).<br>" +
-                    "2. Выберите <b>«На экран „Домой“»</b> — иконка будет сразу открывать витрину!";
-            } else {
-                browserBtnWrap.style.display = 'none';
-                textEl.innerHTML = 
-                    "Чтобы установить <b>Forest Fair</b> (в том числе повторно после удаления):<br><br>" +
-                    "Откройте меню браузера <b>⋮</b> (три точки в правом верхнем углу) и нажмите <b>«Установить приложение»</b> (или «Добавить на главный экран»).";
-            }
-
-            modal.style.display = 'flex';
+        // The new tab needs its own user gesture, even if the Mini App just received one.
+        if (!isStandalone && pwaLanding) {
+            showPwaHelp();
         }
 
         var promoApplied = false;
