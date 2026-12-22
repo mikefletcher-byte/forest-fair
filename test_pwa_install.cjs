@@ -18,6 +18,7 @@ const engine = process.env.FF_ENGINE === 'webkit' ? webkit : chromium;
         });
         await context.route('**/*', route => {
             const url = new URL(route.request().url());
+            if (suffix === '/?install=1' && url.hostname === 'telegram.org') errors.push(url.href);
             if (url.origin !== origin) return route.abort();
             if (url.pathname.startsWith('/api/')) return route.fulfill({ json: {ok:true, user:null} });
             if (url.pathname === '/') return route.fulfill({path:path.join(__dirname, 'index.html')});
@@ -32,6 +33,7 @@ const engine = process.env.FF_ENGINE === 'webkit' ? webkit : chromium;
         await page.addInitScript(mode => {
             window.requests = [];
             window.prompts = 0;
+            Object.defineProperty(navigator, 'install', {value:mode === 'direct' ? async () => { window.prompts++; } : undefined});
             window.sendPrompt = failed => {
                 const event = new Event('beforeinstallprompt', {cancelable:true});
                 event.prompt = async () => {
@@ -52,7 +54,7 @@ const engine = process.env.FF_ENGINE === 'webkit' ? webkit : chromium;
                 }};
             } else if (mode === 'desktop') {
                 Object.defineProperty(window, 'external', {value:{notify(data) { window.requests.push(JSON.parse(data)); }}});
-            } else if (mode && mode !== 'missing') {
+            } else if (mode && !['missing','direct','standalone'].includes(mode)) {
                 window.Telegram = {WebApp:{
                     platform: mode === 'broken' ? 'tdesktop' : mode,
                     openLink(url, options) {
@@ -130,9 +132,18 @@ const engine = process.env.FF_ENGINE === 'webkit' ? webkit : chromium;
             assert.match(await p.innerText('#pwaModalText'), /Домой/);
             assert.ok(await p.isHidden('#pwaBrowser'));
         });
+        await check('direct', {mode:'direct',device:'Android',suffix:'/?install=1'}, async (p, click) => {
+            await click('#pwaConfirm');
+            assert.equal(await p.evaluate(()=>prompts), 1);
+            assert.ok(await p.isHidden('#pwaModal'));
+        });
         await check('prompt', {suffix:'/?install=1'}, async (p, click) => {
             assert.ok(await p.isVisible('#pwaModal'));
+            assert.ok(await p.isHidden('#pwaManual div'));
+            await click('#pwaManual summary');
+            assert.ok(await p.isVisible('#pwaManual div'));
             await p.evaluate(()=>sendPrompt(false));
+            assert.ok(await p.isHidden('#pwaManual'));
             assert.equal(await p.evaluate(()=>prompts), 0);
             await click('#pwaConfirm');
             assert.ok(await p.isHidden('#pwaModal'));
