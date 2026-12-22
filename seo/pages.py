@@ -190,6 +190,31 @@ def card(key, catalog, info, i):
       </div></li>"""
 
 
+def comparison(slug, catalog, info):
+    """Compare real catalog entries using the same prices and weights as checkout."""
+    headings = {
+        "chay": "Сравнить ГАБА и пуэр",
+        "gaba": "Сравнить чай ГАБА",
+        "puer": "Сравнить пуэры",
+        "lisichki": "Сравнить сорта лисичек",
+    }
+    if slug not in headings:
+        return ""
+    rows = []
+    for key in SECTIONS[slug].products:
+        item, product = ITEMS[key], catalog[key]
+        status = "" if product["available"] else " · Нет в наличии"
+        rows.append(
+            f'<li><a href="{path(key, info)}">{esc(item.name)}</a>'
+            f'<span>{esc(item.short)}</span>'
+            f'<span class="compare-price">{money(product)} / {weight(product["baseGrams"])}{status}</span></li>'
+        )
+    return f"""<section class="comparison" id="compare" aria-labelledby="compare-title">
+      <h2 id="compare-title">{headings[slug]}</h2>
+      <ul>{''.join(rows)}</ul>
+    </section>"""
+
+
 def section_page(slug, catalog, info, base):
     s = SECTIONS[slug]
     first = s.products[0]
@@ -222,12 +247,18 @@ def section_page(slug, catalog, info, base):
     related = f'<nav class="related" aria-label="Другие разделы">{links}</nav>'
     tiles = f'<ul class="tiles {"pair" if len(entries)==2 else ""}">{cards}</ul>'
     catalog_blocks = (related, tiles) if slug == "chay" else (tiles, related)
+    compare_nav = ('\n    <nav class="related compare-link" aria-label="Сравнение">'
+                   '<a href="#compare">Сравнить варианты ↓</a></nav>'
+                   if slug in ("chay", "gaba", "puer", "lisichki") else "")
+    compare_section = comparison(slug, catalog, info)
+    if compare_section:
+        compare_section = "\n    " + compare_section
     body = f"""<div class="hero">
       <div class="ornament">{icon('sprig')}</div><h1>{s.heading}</h1>
       <p>{intro}</p>
-    </div>
+    </div>{compare_nav}
     {catalog_blocks[0]}
-    {catalog_blocks[1]}
+    {catalog_blocks[1]}{compare_section}
     {guide(slug)}"""
     return shell(title, meta, trail(slug), info[first]["image"], body, data, base, bool(set(s.products) & set(MUSHROOMS)))
 
@@ -243,7 +274,6 @@ def product_page(key, catalog, info, base):
     target = path(key, info)
     image = base + "/" + entry["image"]
     offer = {"@type": "Offer", "url": base + target, "price": f"{p['basePrice']:.2f}", "priceCurrency": "RUB",
-             "shippingDetails": {"@type": "OfferShippingDetails", "hasShippingService": {"@id": base + "/#shipping"}},
              "availability": "https://schema.org/" + ("InStock" if p["available"] else "OutOfStock"),
              "priceSpecification": {"@type": "UnitPriceSpecification", "price": p["basePrice"], "priceCurrency": "RUB",
                                     "referenceQuantity": {"@type": "QuantitativeValue", "value": p["baseGrams"], "unitCode": "GRM"}}}
@@ -258,12 +288,19 @@ def product_page(key, catalog, info, base):
     choices = "".join(f'<a href="{buy(key,g)}"><b>{weight(g)}</b><strong>{money(p,g)}</strong><span>Купить {icon("arrow")}</span></a>' for g in p["sizes"])
     options = f'<h2>Выберите вес</h2><div class="weights">{choices}</div><small>Вес можно изменить в витрине до добавления в корзину.</small>' if p["available"] else f'<p>{money(p)} за {size}. <a href="tel:{TEL}">Уточнить поступление</a></p>'
     other = item.alternative
+    alternative = (f'<a href="{path(other, info)}">{esc(ITEMS[other].name)} {icon("arrow")}</a>'
+                   if other else "")
+    section_link = f"/catalog/{slug}/" + ("#compare" if slug in ("chay", "gaba", "puer", "lisichki") else "")
+    section_anchor = f'<a href="{section_link}">Раздел «{esc(SECTIONS[slug].name)}» {icon("arrow")}</a>'
+    related_links = "\n      ".join(link for link in (alternative, section_anchor) if link)
     body = f"""<article class="product">
       <div class="portrait"><img src="/assets/catalog/{key}.jpg" srcset="/assets/catalog/{key}.jpg 440w, /{entry['image']} 1024w" sizes="(max-width: 760px) 92vw, 510px" width="440" height="440" alt="{entry['alt']}">{stock(p)}</div>
       <div><div class="kind">{icon('sprig')} {entry['category']} · Томск</div>
       <h1>{name}</h1><p class="lead">{item.short}</p>
       {options}</div>
     </article>
-    <div class="notes"><p>{item.detail}</p><a href="{path(other,info)}">{ITEMS[other].name} {icon('arrow')}</a></div>
+    <div class="notes"><p>{item.detail}</p><div>
+      {related_links}
+    </div></div>
     {guide(slug,key)}"""
     return shell(title, description, trail(slug)+[(name,target)], entry["image"], body, data, base, key in MUSHROOMS)

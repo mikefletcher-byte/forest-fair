@@ -105,3 +105,20 @@ footer a,.notes a{gap:8px}
 }
 @media(max-width:365px){.shop svg,.weights svg{display:none}.bar{gap:6px}.btn{gap:4px;padding-inline:10px}.copy{padding:15px}.weights span{padding-inline:10px}}
 @media(prefers-reduced-motion:no-preference) and (hover:hover){.photo img{transition:transform .35s ease}.photo:hover img{transform:scale(1.035)}}
+
+.compare-link{margin:0 auto 24px;font-size:15px}
+.comparison{margin:42px 0 32px;padding:24px 28px;border:1px solid var(--edge);border-radius:18px;background:#14271c}
+.comparison h2{font-size:clamp(25px,3vw,34px);margin-bottom:14px}
+.comparison ul{list-style:none}
+.comparison li{display:grid;grid-template-columns:minmax(140px,1fr) minmax(0,1.65fr) minmax(120px,.8fr);align-items:baseline;gap:14px;padding:14px 0;border-top:1px solid var(--edge)}
+.comparison a{color:var(--gold);text-decoration:underline;text-underline-offset:4px}
+.comparison li span{color:var(--muted)}
+.comparison .compare-price{color:var(--cream);font-variant-numeric:tabular-nums}
+.notes>div{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.notes>div a{margin-top:0}
+@media(max-width:760px){
+  .comparison{margin:28px 0;padding:19px}
+  .comparison li{grid-template-columns:1fr;gap:5px;padding:13px 0}
+  .comparison .compare-price{font-size:15px}
+  .notes>div{margin-top:12px}
+}

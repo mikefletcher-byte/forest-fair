@@ -64,9 +64,18 @@ const digits = s => Number(s.replace(/\D/g, ""));
         assert.equal(await p.locator(".tiles .tile").count(),5);
         assert((await p.locator(".hero").innerText()).includes("доставкой по Томску"));
       }
+      if(["/catalog/chay/","/catalog/gaba/","/catalog/puer/","/catalog/lisichki/"].includes(path)){
+        assert.equal(await p.locator("#compare").count(),1);
+        assert.equal(await p.locator('a[href="#compare"]').count(),1);
+        assert.equal(await p.locator("#compare li").count(),await p.locator(".tiles .tile").count());
+        const compared=await p.locator("#compare li a").evaluateAll(nodes=>nodes.map(n=>n.getAttribute("href")));
+        assert.equal(new Set(compared).size,compared.length);
+        for(const href of compared) assert(paths.includes(href),href);
+      }
       if(path.startsWith("/products/")){
         const product = data[0];
-        assert.equal(product.offers.shippingDetails.hasShippingService["@id"],"https://forest-fair.ru/#shipping");
+        assert.equal(product.offers.shippingDetails,undefined);
+        assert((await p.locator(".notes a").count())>=1);
         if(!product.sku.startsWith("lion_mane")){
           assert.equal(product.category["@type"],"CategoryCode");
           assert.equal(product.category.codeValue,product.sku.startsWith("chanterelle")?"6653":"2073");
