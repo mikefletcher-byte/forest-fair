@@ -7,6 +7,7 @@ import base64
 import re
 import json
 import sys
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
@@ -170,6 +171,18 @@ def storefront_data(source, catalog):
 
 
 def main() -> None:
+    sitemap = ROOT / "sitemap.xml"
+    dates = {}
+    if sitemap.exists():
+        for node in ET.parse(sitemap).getroot():
+            dates[node.findtext("{*}loc")] = node.findtext("{*}lastmod")
+    today = datetime.now().date().isoformat()
+
+    def save_page(output, url, html):
+        if not output.exists() or output.read_text(encoding="utf-8") != html:
+            output.write_text(html, encoding="utf-8", newline="\n")
+            dates[url] = today
+
     catalog_path = ROOT / "order_catalog.json"
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
     home = ROOT / "index.html"
@@ -180,6 +193,8 @@ def main() -> None:
         updated = home_page(original, BASE_URL)
         if updated != original:
             document.write_bytes(updated.encode("utf-8"))
+            if document == home:
+                dates[BASE_URL + "/"] = today
     thumb_dir = ROOT / "assets" / "catalog"
     thumb_dir.mkdir(exist_ok=True)
     for key, data in images.items():
@@ -192,22 +207,21 @@ def main() -> None:
         slug = info["slug"]
         output = ROOT / "products" / slug / "index.html"
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(product_page(product_id, catalog, SEO_CONTENT, BASE_URL), encoding="utf-8", newline="\n")
         pages.append(f"{BASE_URL}/products/{slug}/")
+        save_page(output, pages[-1], product_page(product_id, catalog, SEO_CONTENT, BASE_URL))
 
     for slug in SECTIONS:
         output = ROOT / "catalog" / slug / "index.html"
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            section_page(slug, catalog, SEO_CONTENT, BASE_URL),
-            encoding="utf-8", newline="\n",
-        )
         pages.append(f"{BASE_URL}/catalog/{slug}/")
+        save_page(output, pages[-1], section_page(slug, catalog, SEO_CONTENT, BASE_URL))
 
     urls = [f"{BASE_URL}/", *pages]
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
     xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-    xml += "".join(f"  <url><loc>{escape(url)}</loc></url>\n" for url in urls)
+    for url in urls:
+        modified = f"<lastmod>{dates[url]}</lastmod>" if dates.get(url) else ""
+        xml += f"  <url><loc>{escape(url)}</loc>{modified}</url>\n"
     xml += "</urlset>\n"
     (ROOT / "sitemap.xml").write_text(xml, encoding="utf-8", newline="\n")
     print(f"Generated {len(pages)} product and category pages; sitemap has {len(urls)} URLs.")

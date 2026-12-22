@@ -30,7 +30,8 @@ const digits = s => Number(s.replace(/\D/g, ""));
       assert.equal(await p.locator("h1").count(),1);
       assert.equal(await p.locator('link[rel=canonical]').getAttribute("href"),"https://forest-fair.ru"+path);
       assert.equal(await p.locator('link[rel=icon]').getAttribute("href"),"/favicon.png");
-      const data = JSON.parse(await p.locator('script[type="application/ld+json"]').textContent());
+      const [data, site] = await p.locator('script[type="application/ld+json"]').evaluateAll(
+        nodes => nodes.map(node => JSON.parse(node.textContent)));
       const directives = await p.locator('meta[name=robots]').evaluateAll(nodes=>nodes.map(el=>el.content).join(" "));
       assert(!/noindex/i.test(directives),path);
       for(const width of [320,390,768,1024,1360]){
@@ -39,6 +40,14 @@ const digits = s => Number(s.replace(/\D/g, ""));
       }
       if(path==="/") {
         assert.equal(data["@type"],"OnlineStore");
+        assert.equal(site["@type"],"WebSite");
+        assert.equal(site.publisher["@id"],data["@id"]);
+        assert.equal(data.logo,"https://forest-fair.ru/icon-512.png");
+        assert.equal(await p.locator('link[rel=apple-touch-icon]').getAttribute("href"),"/icon-192.png");
+        assert.equal(data.hasShippingService["@id"],"https://forest-fair.ru/#shipping");
+        assert.deepEqual(data.hasShippingService.shippingConditions.map(c =>
+          [c.shippingDestination.addressCountry,c.orderValue.minValue,c.orderValue.maxValue,c.shippingRate.currency,c.shippingRate.value]),
+          [["RU",0,4999.99,"RUB",500],["RU",5000,undefined,"RUB",0]]);
         assert(!data.geo && !data.hasMap);
         assert.equal(data.contactPoint.hoursAvailable.dayOfWeek.length,7);
         assert.equal(data.contactPoint.hoursAvailable.opens,"10:00");
@@ -50,6 +59,19 @@ const digits = s => Number(s.replace(/\D/g, ""));
         continue;
       }
       assert.equal(data[1]["@type"],"BreadcrumbList");
+      if(path==="/catalog/chay/"){
+        assert.equal(await p.locator("h1").innerText(),"Купить чай в Томске");
+        assert.equal(await p.locator(".tiles .tile").count(),5);
+        assert((await p.locator(".hero").innerText()).includes("доставкой по Томску"));
+      }
+      if(path.startsWith("/products/")){
+        const product = data[0];
+        assert.equal(product.offers.shippingDetails.hasShippingService["@id"],"https://forest-fair.ru/#shipping");
+        if(!product.sku.startsWith("lion_mane")){
+          assert.equal(product.category["@type"],"CategoryCode");
+          assert.equal(product.category.codeValue,product.sku.startsWith("chanterelle")?"6653":"2073");
+        }
+      }
       assert.equal(data[0]["@type"],path.startsWith("/products/")?"Product":"ItemList");
       const hrefs=await p.locator("a[href]").evaluateAll(els=>els.map(e=>e.getAttribute("href")));
       for (const href of hrefs) if(href.startsWith("/")) assert(paths.includes(href.split("#")[0]),href);
