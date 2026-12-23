@@ -51,7 +51,7 @@ function renderCartState() {
     renderCatalog();
 }
 
-function setCartAccount(user) {
+function setCartAccount(user, mergeGuest = true) {
     const next = user ? String(user.user_id) : null;
     if (cartAccount === next) return;
     cartEpoch += 1;
@@ -67,7 +67,10 @@ function setCartAccount(user) {
         document.getElementById(id).value = "";
     }
     renderCartState();
-    if (next !== null) refreshCart();
+    if (next !== null) {
+        if (mergeGuest) refreshCart();
+        else syncCart("/api/cart");
+    }
 }
 
 function cartRequest(path, body) {

@@ -53,8 +53,9 @@ from vk_auth import (
     DEFAULT_VK_REDIRECT_URI,
     handle_vk_auth_callback,
     handle_vk_auth_start,
-    handle_ok_auth_status, handle_ok_auth_start, handle_ok_auth_link,
 )
+from yandex_auth import (REDIRECT_URI as YANDEX_REDIRECT_URI, handle_yandex_status,
+                         handle_yandex_start, handle_yandex_link, handle_yandex_callback, handle_yandex_exchange)
 from telegram_oidc import (
     TelegramOIDCClient,
     handle_telegram_oidc_callback,
@@ -1718,8 +1719,12 @@ async def start_http_api(bot: Bot):
         app["email_code_service"] = None
     app["vk_id_app_id"] = VK_ID_APP_ID
     app["vk_redirect_uri"] = VK_ID_REDIRECT_URI
-    app["ok_login_enabled"] = os.environ.get("OK_LOGIN_ENABLED") == "1"
-    app["ok_login_until"] = os.environ.get("OK_LOGIN_CANARY_UNTIL", "")
+    app["yandex_login_enabled"] = os.environ.get("YANDEX_LOGIN_ENABLED") == "1"
+    app["yandex_login_until"] = os.environ.get("YANDEX_LOGIN_CANARY_UNTIL", "")
+    app["yandex_client_id"] = os.environ.get("YANDEX_CLIENT_ID", "")
+    app["yandex_client_secret"] = os.environ.get("YANDEX_CLIENT_SECRET", "")
+    app["yandex_redirect_uri"] = os.environ.get("YANDEX_REDIRECT_URI", YANDEX_REDIRECT_URI)
+    app["yandex_http_session"] = vk_http_session
     app["vk_http_session"] = vk_http_session
     app["cors_headers"] = cors_headers
     app["telegram_oidc_http"] = oidc_http_session
@@ -1741,10 +1746,13 @@ async def start_http_api(bot: Bot):
 
     app.on_cleanup.append(close_vk_http_session)
     app.router.add_get("/api/auth/vk/start", handle_vk_auth_start)
-    app.router.add_get("/api/auth/ok/status", handle_ok_auth_status)
-    app.router.add_get("/api/auth/ok/start", handle_ok_auth_start)
-    app.router.add_post("/api/auth/ok/link", handle_ok_auth_link)
-    app.router.add_route("OPTIONS", "/api/auth/ok/link", handle_options)
+    app.router.add_get("/api/auth/yandex/status", handle_yandex_status)
+    app.router.add_get("/api/auth/yandex/start", handle_yandex_start)
+    app.router.add_post("/api/auth/yandex/link", handle_yandex_link)
+    app.router.add_route("OPTIONS", "/api/auth/yandex/link", handle_options)
+    app.router.add_get("/api/auth/yandex/callback", handle_yandex_callback)
+    app.router.add_post("/api/auth/yandex/exchange", handle_yandex_exchange)
+    app.router.add_route("OPTIONS", "/api/auth/yandex/exchange", handle_options)
     app.router.add_get("/api/auth/vk/callback", handle_vk_auth_callback)
     app.router.add_route("OPTIONS", "/api/auth/telegram", handle_options)
     app.router.add_post("/api/auth/telegram", handle_telegram_auth)

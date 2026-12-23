@@ -120,6 +120,7 @@
         email_delivery_unavailable: "Не удалось отправить письмо. Попробуйте ещё раз позже.",
         email_code_rate_limited: "Повторно запросить код можно через указанное время.",
         email_code_invalid_or_expired: "Код неверный или срок его действия истёк.",
+        yandex_reauth_required: "Для привязки Яндекс ID снова войдите в свой аккаунт Forest Fair и повторите действие.",
         invalid_email: "Проверьте адрес электронной почты.",
         unauthorized: "Сессия завершена. Войдите снова.",
         cart_changed: "Корзина изменилась в другой вкладке или на другом устройстве. Проверьте обновлённый список.",
@@ -149,19 +150,19 @@
     window.location.assign(getApiBase() + "/api/auth/vk/start");
   }
 
-  async function okLoginAvailable() {
-    try { return (await request("/api/auth/ok/status")).enabled === true; }
+  async function yandexLoginAvailable() {
+    try { return (await request("/api/auth/yandex/status")).enabled === true; }
     catch (_) { return false; }
   }
 
-  async function startOK(link = false) {
+  async function startYandex(link = false) {
     if (!link) {
-      window.location.assign(getApiBase() + "/api/auth/ok/start");
+      window.location.assign(getApiBase() + "/api/auth/yandex/start");
       return;
     }
-    const data = await request("/api/auth/ok/link", { method: "POST" });
+    const data = await request("/api/auth/yandex/link", { method: "POST" });
     const target = new URL(data.url);
-    if (target.origin !== "https://id.vk.ru" || target.pathname !== "/authorize")
+    if (target.origin !== "https://oauth.yandex.ru" || target.pathname !== "/authorize")
       throw new Error("Некорректный адрес входа.");
     window.location.assign(target.href);
   }
@@ -170,10 +171,13 @@
     const params = new URLSearchParams(window.location.hash.slice(1));
     const telegramTicket = params.get("telegram_oidc_ticket");
     const vkTicket = params.get("vk_ticket");
-    const ticket = telegramTicket || vkTicket;
+    const yandexTicket = params.get("yandex_ticket");
+    const yandexError = params.get("yandex_error");
+    const yandexLinked = params.get("yandex_linked") === "1";
+    const ticket = telegramTicket || vkTicket || yandexTicket;
     const vkError = params.get("vk_error");
     const error = params.get("telegram_oidc_error") || vkError;
-    if (!ticket && !error) return null;
+    if (!ticket && !error && !yandexError && !yandexLinked) return null;
 
     const clearRedirectFragment = () => {
       window.history.replaceState(
@@ -182,6 +186,26 @@
         window.location.pathname + window.location.search
       );
     };
+
+    if (yandexError || yandexLinked || yandexTicket) {
+      clearRedirectFragment();
+      if ([yandexError, yandexLinked, yandexTicket].filter(Boolean).length !== 1 || telegramTicket || vkTicket || error)
+        throw new Error("Некорректный результат входа через Яндекс ID.");
+      if (yandexError) {
+        const messages = {
+          access_denied: "Вход через Яндекс ID отменён.",
+          identity_conflict: "Этот Яндекс ID уже привязан к другому аккаунту Forest Fair.",
+          temporarily_unavailable: "Вход через Яндекс ID временно недоступен."
+        };
+        throw new Error(messages[yandexError] || "Не удалось подтвердить вход через Яндекс ID.");
+      }
+      if (yandexLinked) {
+        const data = await request("/api/auth/me");
+        if (!data.user || !Array.isArray(data.user.providers) || !data.user.providers.includes("yandex")) throw new Error("Не удалось проверить привязку Яндекс ID.");
+        saveSession(data);
+        return data.user;
+      }
+    }
 
     if (vkError) {
       clearRedirectFragment();
@@ -209,12 +233,12 @@
 
     // Remove VK's one-time ticket from browser history before the network call.
     if (vkTicket) clearRedirectFragment();
-    const data = await request("/api/auth/telegram/oidc/exchange", {
+    const data = await request(yandexTicket ? "/api/auth/yandex/exchange" : "/api/auth/telegram/oidc/exchange", {
       method: "POST",
       body: JSON.stringify({ ticket })
     });
     saveSession(data);
-    if (!vkTicket) clearRedirectFragment();
+    if (!vkTicket && !yandexTicket) clearRedirectFragment();
     return data.user;
   }
 
@@ -284,8 +308,8 @@
     loginEmail,
     startTelegramOIDC,
     startVK,
-    startOK,
-    okLoginAvailable,
+    startYandex,
+    yandexLoginAvailable,
     completeTelegramOIDCRedirect,
     me,
     logout,

@@ -8,6 +8,8 @@ have already been verified by the corresponding provider handler.
 from __future__ import annotations
 
 import hashlib
+import hmac
+import re
 import json
 import secrets
 import sqlite3
@@ -147,14 +149,16 @@ class AuthStore:
             return user_id, True
 
     def link_identity(
-        self, user_id: int, provider: str, provider_id: str | int, *, session_id: int | None = None, not_after: int | None = None
+        self, user_id: int, provider: str, provider_id: str | int, *, session_id: int | None = None, not_after: int | None = None, max_session_age: int | None = None
     ) -> None:
         """Link a previously verified identity to an existing active user."""
         provider, provider_id = self.normalize_identity(provider, provider_id)
-        now = int(time.time())
+        if max_session_age is not None and (session_id is None or max_session_age < 1):
+            raise ValueError("recent session is required")
 
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
             if not_after is not None and time.time() >= not_after:
                 raise InactiveUser("Temporary login window expired")
             user = conn.execute(
@@ -164,8 +168,9 @@ class AuthStore:
                 raise InactiveUser("Forest Fair account is unavailable")
 
             if session_id is not None and not conn.execute(
-                "SELECT 1 FROM sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?",
-                (session_id, user_id, now),
+                "SELECT 1 FROM sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>? "
+                "AND (? IS NULL OR (created_at>=? AND created_at<=?))",
+                (session_id, user_id, now, max_session_age, now-(max_session_age or 0), now),
             ).fetchone():
                 raise InactiveUser("Linking session is unavailable")
 
@@ -592,6 +597,95 @@ class AuthStore:
             conn.commit()
             return cursor.rowcount
 
+    def create_yandex_oauth_transaction(
+        self, state: str, code_verifier: str, browser_binding: str,
+        lifetime_seconds: int = 600, *, now: int | None = None,
+    ) -> str:
+        if not isinstance(state, str) or not 20 <= len(state) <= 256:
+            raise ValueError("invalid Yandex OAuth state")
+        if not isinstance(code_verifier, str) or not 43 <= len(code_verifier) <= 128:
+            raise ValueError("invalid Yandex PKCE verifier")
+        if not isinstance(browser_binding, str) or not 32 <= len(browser_binding) <= 256:
+            raise ValueError("invalid Yandex browser binding")
+        if not 60 <= int(lifetime_seconds) <= 900:
+            raise ValueError("invalid Yandex transaction lifetime")
+        timestamp = int(time.time()) if now is None else int(now)
+        state_hash = self._vk_state_hash(state)
+        browser_hash = self._token_hash(browser_binding)
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DELETE FROM yandex_oauth_transactions WHERE expires_at <= ?", (timestamp,))
+            conn.execute(
+                """INSERT INTO yandex_oauth_transactions
+                   (state_hash, code_verifier, browser_hash, created_at, expires_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (state_hash, code_verifier, browser_hash, timestamp,
+                 timestamp + int(lifetime_seconds)),
+            )
+            conn.commit()
+        return state_hash
+
+    def get_yandex_oauth_transaction(
+        self, state: str, *, now: int | None = None,
+    ) -> dict[str, Any] | None:
+        if not isinstance(state, str) or not 20 <= len(state) <= 256:
+            return None
+        timestamp = int(time.time()) if now is None else int(now)
+        state_hash = self._vk_state_hash(state)
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT state_hash, code_verifier, browser_hash, created_at, expires_at
+                   FROM yandex_oauth_transactions
+                   WHERE state_hash = ? AND consumed_at IS NULL AND expires_at > ?""",
+                (state_hash, timestamp),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def consume_yandex_oauth_transaction(
+        self, state: str, browser_binding: str, *, now: int | None = None,
+    ) -> dict[str, Any] | None:
+        if (not isinstance(state, str) or not 20 <= len(state) <= 256
+                or not isinstance(browser_binding, str)
+                or not 32 <= len(browser_binding) <= 256):
+            return None
+        timestamp = int(time.time()) if now is None else int(now)
+        state_hash = self._vk_state_hash(state)
+        browser_hash = self._token_hash(browser_binding)
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                """SELECT code_verifier, browser_hash, created_at, expires_at
+                   FROM yandex_oauth_transactions
+                   WHERE state_hash = ? AND browser_hash = ?
+                     AND consumed_at IS NULL AND expires_at > ?""",
+                (state_hash, browser_hash, timestamp),
+            ).fetchone()
+            if not row:
+                conn.rollback()
+                return None
+            cursor = conn.execute(
+                """UPDATE yandex_oauth_transactions SET consumed_at = ?
+                   WHERE state_hash = ? AND browser_hash = ?
+                     AND consumed_at IS NULL AND expires_at > ?""",
+                (timestamp, state_hash, browser_hash, timestamp),
+            )
+            if cursor.rowcount != 1:
+                conn.rollback()
+                return None
+            conn.commit()
+            return dict(row)
+
+    def delete_expired_yandex_oauth_transactions(self, *, now: int | None = None) -> int:
+        timestamp = int(time.time()) if now is None else int(now)
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            cursor = conn.execute(
+                "DELETE FROM yandex_oauth_transactions WHERE expires_at <= ?",
+                (timestamp,),
+            )
+            conn.commit()
+            return cursor.rowcount
+
     def create_oidc_transaction(
         self,
         state: str,
@@ -663,13 +757,23 @@ class AuthStore:
             return dict(row)
 
     def create_login_ticket(
-        self, user_id: int, lifetime_seconds: int = 180, *, expires_not_after: int | None = None
+        self, user_id: int, lifetime_seconds: int = 180, *, expires_not_after: int | None = None, provider: str | None = None, browser_binding: str | None = None,
+        session_not_after: int | None = None
     ) -> str:
         """Create a short-lived one-time browser handoff ticket."""
         if not 60 <= int(lifetime_seconds) <= 300:
             raise ValueError("invalid login ticket lifetime")
         now = int(time.time())
-        ticket = secrets.token_urlsafe(32)
+        if provider not in (None, "yandex"):
+            raise ValueError("invalid ticket provider")
+        if provider == "yandex":
+            if (not isinstance(browser_binding, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", browser_binding)
+                    or type(session_not_after) is not int or type(expires_not_after) is not int
+                    or session_not_after < expires_not_after):
+                raise ValueError("Yandex browser binding and deadline are required")
+        elif browser_binding is not None or session_not_after is not None:
+            raise ValueError("unexpected ticket binding")
+        ticket = ("ya." if provider == "yandex" else "") + secrets.token_urlsafe(32)
         ticket_hash = self._token_hash(ticket)
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -696,6 +800,9 @@ class AuthStore:
                 """,
                 (ticket_hash, user_id, now, expires_at),
             )
+            if provider == "yandex":
+                conn.execute("INSERT INTO yandex_ticket_bindings VALUES (?,?,?)",
+                             (ticket_hash, self._token_hash(browser_binding), session_not_after))
             conn.commit()
         return ticket
 
@@ -706,9 +813,17 @@ class AuthStore:
         device_label: str | None = None,
         now: int | None = None,
         lifetime_seconds: int = 30 * 24 * 60 * 60,
+        browser_binding: str | None = None, window_deadline: int | None = None,
     ) -> tuple[int, str, int] | None:
         """Consume a one-time browser ticket and issue a session atomically."""
         if not isinstance(ticket, str) or not ticket or len(ticket) > 256:
+            return None
+        is_yandex = ticket.startswith("ya.")
+        if is_yandex and (not isinstance(browser_binding, str)
+                          or not re.fullmatch(r"[A-Za-z0-9_-]{43}", browser_binding)
+                          or type(window_deadline) is not int):
+            return None
+        if not is_yandex and (browser_binding is not None or window_deadline is not None):
             return None
         timestamp = int(time.time()) if now is None else int(now)
         if lifetime_seconds < 60:
@@ -720,6 +835,9 @@ class AuthStore:
 
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if now is None:
+                timestamp = int(time.time())
+                expires_at = timestamp + int(lifetime_seconds)
             row = conn.execute(
                 """
                 SELECT user_id FROM auth_login_tickets
@@ -730,6 +848,15 @@ class AuthStore:
             if not row:
                 conn.rollback()
                 return None
+            if is_yandex:
+                binding = conn.execute("SELECT browser_hash, window_deadline FROM yandex_ticket_bindings WHERE ticket_hash=?",
+                                       (ticket_hash,)).fetchone()
+                if (not binding or binding["window_deadline"] != window_deadline
+                        or window_deadline <= timestamp
+                        or not hmac.compare_digest(binding["browser_hash"], self._token_hash(browser_binding))):
+                    conn.rollback()
+                    return None
+                expires_at = min(expires_at, window_deadline)
             user_id = int(row["user_id"])
             user = conn.execute(
                 "SELECT is_active FROM users WHERE user_id = ?", (user_id,)
@@ -756,6 +883,9 @@ class AuthStore:
                 (user_id, self._token_hash(token), timestamp, expires_at, timestamp, label),
             )
             session_id = int(cursor.lastrowid)
+            if is_yandex:
+                conn.execute("INSERT INTO yandex_canary_sessions VALUES (?,?)",
+                             (session_id, window_deadline))
             conn.execute(
                 """
                 INSERT INTO auth_events (user_id, event_type, created_at)

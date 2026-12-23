@@ -15,7 +15,7 @@ class StockAvailabilityTests(unittest.IsolatedAsyncioTestCase):
                 row=re.search(r'id: "'+sku+r'",[^}]+',html)[0]
                 self.assertIn("available: false",row)
                 self.assertIn("showWhenUnavailable: true",row)
-                self.assertIn("cart-client.js?v=stock-1",html)
+                self.assertIn("cart-client.js?v=yandex-link-1",html)
             page=Path("products",slug,"index.html").read_text(encoding="utf-8")
             ld=json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>',page)[1])[0]
             self.assertEqual(ld["offers"]["availability"],"https://schema.org/OutOfStock")
