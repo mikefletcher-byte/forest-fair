@@ -33,6 +33,19 @@ class BatchTests(unittest.IsolatedAsyncioTestCase):
     def save(self,m,h):
         self.file.write_text(json.dumps({"approval_hash":h,"manifest":m},ensure_ascii=False),encoding="utf-8")
 
+    def test_source_page_hash_matches_historical_crlf_but_rejects_content_change(self):
+        import hashlib
+        page=self.dir/"eol.html"
+        raw=b"<p>tea</p>\n<p>weight</p>\n"
+        page.write_bytes(raw)
+        expected=hashlib.sha256(raw.replace(b"\n",b"\r\n")).hexdigest()
+        self.assertEqual(market.source_page_hash(page),expected)
+        self.assertEqual(batch.first.bytes_hash(page),expected)
+        page.write_bytes(raw.replace(b"\n",b"\r\n"))
+        self.assertEqual(market.source_page_hash(page),expected)
+        page.write_bytes(raw.replace(b"tea",b"new tea"))
+        self.assertNotEqual(market.source_page_hash(page),expected)
+
     def test_exact_six_and_embedded_real_photos(self):
         self.assertEqual([x["card"]["sku"] for x in self.manifest["cards"]],list(batch.SCOPE))
         self.assertEqual(len(self.manifest["excluded_skus"]),6)

@@ -239,6 +239,17 @@ GUIDE_COPY = {
 }
 
 
+def source_page_hash(path):
+    """Preserve historical Windows approval hashes independent of Git checkout EOL.
+
+    Only the line-ending representation of text HTML is canonicalized. All other
+    bytes, including whitespace within a line and real content changes, remain
+    significant. Photo hashing is unchanged.
+    """
+    raw = Path(path).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def batch_product_url(sku):
     return "https://forest-fair.ru/products/" + BATCH_COPY[sku]["path"] + "/"
 
@@ -308,7 +319,7 @@ def lion_wholesale_offer(root):
     if not photo.is_relative_to((root/"Pictures").resolve()) or not photo.is_file() or not 0<photo.stat().st_size<=MAX_PHOTO:
         raise OKError("combined_offer_photo_invalid")
     return {"sku":sku,"url":url,"available":info["available"],"pack_options":batch_pack_options(root,sku,info),
-            "source_order_entry_hash":digest(info),"source_page_sha256":hashlib.sha256(path.read_bytes()).hexdigest(),
+            "source_order_entry_hash":digest(info),"source_page_sha256":source_page_hash(path),
             "photo":{"relative":rel,"sha256":hashlib.sha256(photo.read_bytes()).hexdigest()}}
 
 

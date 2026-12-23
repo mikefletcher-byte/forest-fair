@@ -28,7 +28,7 @@ READ = frozenset({"market.getCatalogsByGroup", "market.getProducts", "market.get
 
 
 def bytes_hash(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return market.source_page_hash(path)
 
 
 def make_manifest(root, *, ruby_legacy=False):
