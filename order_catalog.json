@@ -46,14 +46,14 @@
     "baseGrams": 1000,
     "basePrice": 4200,
     "minGrams": 1000,
-    "available": true
+    "available": false
   },
   "chanterelle_2": {
     "title": "Лисичка свежая (2-й сорт)",
     "baseGrams": 1000,
     "basePrice": 3800,
     "minGrams": 1000,
-    "available": true
+    "available": false
   },
   "gaba_tea": {
     "title": "Габба Рубиновая",

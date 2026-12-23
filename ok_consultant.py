@@ -4,7 +4,7 @@ import re
 
 from consultant_core import (
     DELIVERY_PRICE, FREE_DELIVERY_MIN, OUT_OF_SCOPE, PRODUCT_PROFILES, SAFE_FALLBACK,
-    build_system_prompt, normalize_query,
+    build_system_prompt, normalize_query, chanterelles_stock_notice,
 )
 from consultant_format import STOREFRONT_URL, format_reply
 
@@ -75,6 +75,7 @@ OK_RULES = (
 class OKConsultant:
     def __init__(self, config, catalog, consult, notify_manager):
         self.products = {key: catalog[key] for key in PRODUCT_PROFILES if key in config.approved_ids and key in catalog}
+        self.catalog = catalog
         self.consult = consult
         self.histories = {}
         self.notify_manager = notify_manager
@@ -169,6 +170,9 @@ class OKConsultant:
             previous if HEALTH_FOLLOWUP.search(query) and HEALTH_TOPIC.search(previous) else ""
         )
         health = bool(health_context)
+        stock = chanterelles_stock_notice(query, self.catalog) if not health and not UNSAFE_PRODUCTS.search(query) else None
+        if stock and 'chanterelle_1' in self.products and not MANAGER_REQUEST.search(query):
+            return stock
         if self.restricted(query):
             self.histories.pop(key, None)
             return self.health_fallback(health_context) if health else OUT_OF_SCOPE

@@ -102,3 +102,14 @@ def build_system_prompt(catalog, *, channel_rules="", channel_details="", link=N
 
 def normalize_query(text):
     return " ".join(re.findall(r"\w+", unicodedata.normalize("NFKC", text).casefold().replace("ё", "е")))
+
+
+def chanterelles_stock_notice(query, catalog):
+    """Both fresh grades are unavailable; never let a model promise an order."""
+    normalized = normalize_query(query)
+    if (re.search(r"\bлисич(?:к\w*|ек)\b", normalized)
+            and re.search(r"\b(?:есть|налич\w*|куп\w*|заказ\w*|поступ\w*|доступ\w*|забра\w*)\b", normalized)
+            and all(catalog.get(sku, {}).get("available") is False
+                    for sku in ("chanterelle_1", "chanterelle_2"))):
+        return "Свежих лисичек обоих сортов сейчас нет в наличии. Оформить заказ на них пока нельзя. Срок поступления уточняйте у менеджера."
+    return None
