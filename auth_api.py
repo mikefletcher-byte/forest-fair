@@ -12,6 +12,17 @@ SESSION_COOKIE_NAME = "forestfair_session"
 DEFAULT_CSRF_SECRET = "forestfair_csrf_default_secret_key"
 
 
+from aiohttp.abc import AbstractAccessLogger
+
+
+class QuerylessAccessLogger(AbstractAccessLogger):
+    """Do not record OAuth authorization codes, state or query parameters."""
+    def log(self, request, response, time):
+        resource = request.match_info.route.resource
+        route = resource.canonical if resource is not None else "<unmatched>"
+        self.logger.info("HTTP %s %s %s %.0fms", request.method, route, response.status, time * 1000)
+
+
 def get_bearer_session(auth_store: AuthStore, authorization: str | None):
     """Return an active session for a strict Bearer header, otherwise None."""
     if not isinstance(authorization, str):

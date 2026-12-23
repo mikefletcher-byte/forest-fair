@@ -149,6 +149,23 @@
     window.location.assign(getApiBase() + "/api/auth/vk/start");
   }
 
+  async function okLoginAvailable() {
+    try { return (await request("/api/auth/ok/status")).enabled === true; }
+    catch (_) { return false; }
+  }
+
+  async function startOK(link = false) {
+    if (!link) {
+      window.location.assign(getApiBase() + "/api/auth/ok/start");
+      return;
+    }
+    const data = await request("/api/auth/ok/link", { method: "POST" });
+    const target = new URL(data.url);
+    if (target.origin !== "https://id.vk.ru" || target.pathname !== "/authorize")
+      throw new Error("Некорректный адрес входа.");
+    window.location.assign(target.href);
+  }
+
   async function completeTelegramOIDCRedirect() {
     const params = new URLSearchParams(window.location.hash.slice(1));
     const telegramTicket = params.get("telegram_oidc_ticket");
@@ -267,6 +284,8 @@
     loginEmail,
     startTelegramOIDC,
     startVK,
+    startOK,
+    okLoginAvailable,
     completeTelegramOIDCRedirect,
     me,
     logout,

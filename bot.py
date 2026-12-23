@@ -37,7 +37,7 @@ from auth_api import (
     get_bearer_session,
     list_orders_for_user,
     set_session_cookie,
-    validate_csrf_token,
+    validate_csrf_token, QuerylessAccessLogger,
 )
 from cart import CartError, find_checkout, json_object, load_catalog, open_cart, response, session_user
 from consultant_core import build_system_prompt, chanterelles_stock_notice
@@ -53,6 +53,7 @@ from vk_auth import (
     DEFAULT_VK_REDIRECT_URI,
     handle_vk_auth_callback,
     handle_vk_auth_start,
+    handle_ok_auth_status, handle_ok_auth_start, handle_ok_auth_link,
 )
 from telegram_oidc import (
     TelegramOIDCClient,
@@ -1717,6 +1718,8 @@ async def start_http_api(bot: Bot):
         app["email_code_service"] = None
     app["vk_id_app_id"] = VK_ID_APP_ID
     app["vk_redirect_uri"] = VK_ID_REDIRECT_URI
+    app["ok_login_enabled"] = os.environ.get("OK_LOGIN_ENABLED") == "1"
+    app["ok_login_until"] = os.environ.get("OK_LOGIN_CANARY_UNTIL", "")
     app["vk_http_session"] = vk_http_session
     app["cors_headers"] = cors_headers
     app["telegram_oidc_http"] = oidc_http_session
@@ -1738,6 +1741,10 @@ async def start_http_api(bot: Bot):
 
     app.on_cleanup.append(close_vk_http_session)
     app.router.add_get("/api/auth/vk/start", handle_vk_auth_start)
+    app.router.add_get("/api/auth/ok/status", handle_ok_auth_status)
+    app.router.add_get("/api/auth/ok/start", handle_ok_auth_start)
+    app.router.add_post("/api/auth/ok/link", handle_ok_auth_link)
+    app.router.add_route("OPTIONS", "/api/auth/ok/link", handle_options)
     app.router.add_get("/api/auth/vk/callback", handle_vk_auth_callback)
     app.router.add_route("OPTIONS", "/api/auth/telegram", handle_options)
     app.router.add_post("/api/auth/telegram", handle_telegram_auth)
@@ -1762,7 +1769,7 @@ async def start_http_api(bot: Bot):
         app, os.environ, auth_store, order_catalog, consult, bot,
         lambda: get_saved_id(MANAGER_CHAT_ID_FILE),
     )
-    runner = web.AppRunner(app)
+    runner = web.AppRunner(app, access_log_class=QuerylessAccessLogger)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 8080)
     try:
