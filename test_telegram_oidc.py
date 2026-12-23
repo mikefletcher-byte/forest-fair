@@ -27,8 +27,8 @@ from telegram_oidc import (
 )
 
 
-def b64url_uint(value: int) -> str:
-    raw = value.to_bytes((value.bit_length() + 7) // 8, "big")
+def b64url_uint(value: int, width: int | None = None) -> str:
+    raw = value.to_bytes(width if width is not None else (value.bit_length() + 7) // 8, "big")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
@@ -45,7 +45,8 @@ class TelegramOIDCTests(unittest.IsolatedAsyncioTestCase):
             "n": b64url_uint(public_numbers.n),
             "e": b64url_uint(public_numbers.e),
         }
-        cls.ec_private_key = ec.generate_private_key(ec.SECP256R1())
+        # Fixed test-only key: one coordinate needs leading-zero padding.
+        cls.ec_private_key = ec.derive_private_key(43, ec.SECP256R1())
         ec_numbers = cls.ec_private_key.public_key().public_numbers()
         cls.ec_jwk = {
             "kty": "EC",
@@ -53,8 +54,8 @@ class TelegramOIDCTests(unittest.IsolatedAsyncioTestCase):
             "use": "sig",
             "alg": "ES256",
             "crv": "P-256",
-            "x": b64url_uint(ec_numbers.x),
-            "y": b64url_uint(ec_numbers.y),
+            "x": b64url_uint(ec_numbers.x, 32),
+            "y": b64url_uint(ec_numbers.y, 32),
         }
 
     def setUp(self):

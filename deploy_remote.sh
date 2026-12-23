@@ -23,6 +23,7 @@ FILES=(
   web_chat_store.py
   web_chat_schema.sql
   vk_auth.py
+  yandex_auth.py
   auth_api.py
   auth_store.py
   auth_email.py

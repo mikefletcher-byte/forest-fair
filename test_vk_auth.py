@@ -5,7 +5,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from auth_store import AuthStore
 from telegram_oidc import handle_telegram_oidc_exchange
-from vk_auth import handle_vk_auth_start, handle_vk_auth_callback, _cookie_name, VK_TOKEN_URL, VK_USER_INFO_URL, handle_ok_auth_start, handle_ok_auth_status, handle_ok_auth_link
+from vk_auth import handle_vk_auth_start, handle_vk_auth_callback, _cookie_name, VK_TOKEN_URL, VK_USER_INFO_URL
 
 class FakeResponse:
     def __init__(self,status,payload): self.status,self.payload=status,payload
@@ -30,9 +30,6 @@ class VKHTTPFlowTests(unittest.IsolatedAsyncioTestCase):
         app["vk_redirect_uri"]="https://api.forest-fair.ru/api/auth/vk/callback"
         app["vk_http_session"]=self.http
         app.router.add_get("/api/auth/vk/start",handle_vk_auth_start)
-        app.router.add_get("/api/auth/ok/status",handle_ok_auth_status)
-        app.router.add_get("/api/auth/ok/start",handle_ok_auth_start)
-        app.router.add_post("/api/auth/ok/link",handle_ok_auth_link)
         app.router.add_get("/api/auth/vk/callback",handle_vk_auth_callback)
         app.router.add_post("/api/auth/telegram/oidc/exchange",handle_telegram_oidc_exchange)
         app.router.add_route("OPTIONS","/api/auth/telegram/oidc/exchange",lambda r:web.Response())
@@ -118,168 +115,13 @@ class VKHTTPFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.get_user_for_identity("vk","987"))
 
 
-class OKFlowTests(VKHTTPFlowTests):
-    async def asyncSetUp(self):
-        await super().asyncSetUp()
-        self.client.server.app["ok_login_enabled"] = True
-        self.client.server.app["ok_login_until"] = str(int(time.time())+600)
-
-    async def begin_ok(self):
-        resp = await self.client.get("/api/auth/ok/start",allow_redirects=False)
-        self.assertEqual(resp.status,302)
-        params=parse_qs(urlsplit(resp.headers["Location"]).query)
-        self.assertEqual(params["provider"],["ok_ru"])
-        self.assertEqual(params["prompt"],["login"])
-        state=params["state"][0]
-        self.assertRegex(state,r"^[A-Za-z0-9_-]{32,256}$")
-        cookie=_cookie_name(state)
-        self.assertTrue(resp.cookies[cookie].value.startswith("o."))
-        return state,cookie,resp.cookies[cookie].value
-
-    async def test_ok_namespace_never_merges_equal_vk_id_or_email(self):
-        existing,_=self.store.get_or_create_user_for_identity("vk","987")
-        email,_=self.store.get_or_create_user_for_identity("email","other@example.com")
-        state,cookie,binding=await self.begin_ok()
-        self.http.replies=[(200,{"state":state,"access_token":"x","user_id":987}),(200,{"user":{"user_id":987,"email":"other@example.com","uid":"42"}})]
-        r=await self.callback(state,cookie,binding)
-        self.assertIn("vk_ticket=",r.headers["Location"])
-        identity=self.store.get_user_for_identity("ok_vkid","54910694:987")["user_id"]
-        self.assertNotEqual(identity,existing)
-        self.assertNotEqual(identity,email)
-        self.assertEqual(self.store.get_user_for_identity("vk","987")["user_id"],existing)
-        self.assertIsNone(self.store.get_user_for_identity("ok_vkid","54910694:42"))
-        state,cookie,binding=await self.begin_ok()
-        self.http.replies=[(200,{"state":state,"access_token":"x","user_id":987}),(200,{"user":{"user_id":"987"}})]
-        r=await self.callback(state,cookie,binding)
-        self.assertIn("vk_ticket=",r.headers["Location"])
-        self.assertEqual(self.store.get_user_for_identity("ok_vkid","54910694:987")["user_id"],identity)
-
-    async def test_ok_flow_intent_cannot_be_changed_by_cookie_edit(self):
-        state,cookie,binding=await self.begin_ok()
-        r=await self.callback(state,cookie,binding[2:])
-        self.assertIn("invalid_transaction",r.headers["Location"])
-        self.assertEqual(len(self.http.calls),0)
-
-    async def test_ok_missing_token_subject_fails_closed(self):
-        state,cookie,binding=await self.begin_ok()
-        self.http.replies=[(200,{"state":state,"access_token":"x"}),(200,{"user":{"user_id":987}})]
-        r=await self.callback(state,cookie,binding)
-        self.assertIn("login_failed",r.headers["Location"])
-        self.assertIsNone(self.store.get_user_for_identity("ok_vkid","54910694:987"))
-
-    async def test_ok_disabled(self):
-        self.client.server.app["ok_login_enabled"]=False
-        r=await self.client.get("/api/auth/ok/start",allow_redirects=False)
-        self.assertEqual(r.status,503)
-        self.assertEqual(len(self.http.calls),0)
-
-    async def test_missing_invalid_or_expired_deadline_fails_closed(self):
-        for deadline in ("", "bad", str(int(time.time())-1)):
-            self.client.server.app["ok_login_until"] = deadline
-            status = await self.client.get("/api/auth/ok/status")
-            self.assertFalse((await status.json())["enabled"])
-            start = await self.client.get("/api/auth/ok/start",allow_redirects=False)
-            self.assertEqual(start.status,503)
-            link = await self.client.post("/api/auth/ok/link")
-            self.assertEqual(link.status,503)
-        self.assertEqual(len(self.http.calls),0)
-        # Ordinary VK login is independent of the owner-test deadline.
-        r, *_ = await self.begin()
-        self.assertEqual(r.status,302)
-
-    async def test_callback_after_deadline_never_calls_provider(self):
-        state,cookie,binding=await self.begin_ok()
-        self.client.server.app["ok_login_until"] = str(int(time.time())-1)
-        r=await self.callback(state,cookie,binding)
+    async def test_retired_ok_transaction_never_becomes_vk_login(self):
+        state="q"*43
+        binding="o."+"x"*43
+        self.store.create_vk_oauth_transaction(state,"v"*48,binding)
+        r=await self.callback(state,_cookie_name(state),binding)
         self.assertIn("temporarily_unavailable",r.headers["Location"])
         self.assertEqual(len(self.http.calls),0)
-
-    async def test_deadline_expires_during_provider_call_no_identity(self):
-        state,cookie,binding=await self.begin_ok()
-        self.http.replies=[(200,{"state":state,"access_token":"x","user_id":987}),(200,{"user":{"user_id":987}})]
-        original=self.http.post
-        async def expire(url,**kwargs):
-            result=await original(url,**kwargs)
-            if url==VK_USER_INFO_URL:
-                self.client.server.app["ok_login_until"] = str(int(time.time())-1)
-            return result
-        self.http.post=expire
-        r=await self.callback(state,cookie,binding)
-        self.assertIn("temporarily_unavailable",r.headers["Location"])
-        self.assertIsNone(self.store.get_user_for_identity("ok_vkid","54910694:987"))
-
-    async def test_ticket_capped_at_owner_deadline(self):
-        deadline=int(time.time())+20
-        self.client.server.app["ok_login_until"] = str(deadline)
-        state,cookie,binding=await self.begin_ok()
-        self.http.replies=[(200,{"state":state,"access_token":"x","user_id":987}),(200,{"user":{"user_id":987}})]
-        r=await self.callback(state,cookie,binding)
-        ticket=r.headers["Location"].split("vk_ticket=",1)[1]
-        self.assertIsNone(self.store.consume_login_ticket_and_create_session(ticket,now=deadline))
-
-    async def test_expired_explicit_link_no_identity(self):
-        user,_=self.store.get_or_create_user_for_identity("telegram","123")
-        _,state,cookies=await self.link_start(user)
-        self.client.server.app["ok_login_until"] = str(int(time.time())-1)
-        r=await self.client.get(f"/api/auth/vk/callback?state={state}&code=x&device_id=d",cookies=cookies,allow_redirects=False)
-        self.assertIn("temporarily_unavailable",r.headers["Location"])
-        self.assertEqual(len(self.http.calls),0)
-        self.assertIsNone(self.store.get_user_for_identity("ok_vkid","54910694:987"))
-
-    async def link_start(self,user):
-        from auth_api import generate_csrf_token
-        sid,token,_=self.store.create_session(user)
-        session=self.store.get_session(token)
-        cookies={"forestfair_session":token}
-        headers={"Origin":"https://forest-fair.ru","X-CSRF-Token":generate_csrf_token(session["token_hash"])}
-        denied=await self.client.post("/api/auth/ok/link",cookies=cookies)
-        self.assertEqual(denied.status,403)
-        r=await self.client.post("/api/auth/ok/link",cookies=cookies,headers=headers)
-        self.assertEqual(r.status,200)
-        params=parse_qs(urlsplit((await r.json())["url"]).query)
-        state=params["state"][0]; name=_cookie_name(state)
-        cookies[name]=r.cookies[name].value
-        return sid,state,cookies
-
-    async def test_explicit_link_and_conflict(self):
-        user,_=self.store.get_or_create_user_for_identity("telegram","123")
-        _,state,cookies=await self.link_start(user)
-        self.http.replies=[(200,{"state":state,"access_token":"x","user_id":987}),(200,{"user":{"user_id":987}})]
-        r=await self.client.get(f"/api/auth/vk/callback?state={state}&code=x&device_id=d",cookies=cookies,allow_redirects=False)
-        self.assertIn("vk_ticket=",r.headers["Location"])
-        self.assertEqual(self.store.get_user_for_identity("ok_vkid","54910694:987")["user_id"],user)
-        other,_=self.store.get_or_create_user_for_identity("telegram","456")
-        _,state,cookies=await self.link_start(other)
-        self.http.replies=[(200,{"state":state,"access_token":"x","user_id":987}),(200,{"user":{"user_id":987}})]
-        r=await self.client.get(f"/api/auth/vk/callback?state={state}&code=x&device_id=d",cookies=cookies,allow_redirects=False)
-        self.assertIn("identity_conflict",r.headers["Location"])
-        self.assertEqual(self.store.get_user_for_identity("ok_vkid","54910694:987")["user_id"],user)
-
-    async def test_revoked_link_session_blocks_callback(self):
-        user,_=self.store.get_or_create_user_for_identity("telegram","123")
-        sid,state,cookies=await self.link_start(user)
-        self.store.revoke_session(user,sid)
-        r=await self.client.get(f"/api/auth/vk/callback?state={state}&code=x&device_id=d",cookies=cookies,allow_redirects=False)
-        self.assertIn("invalid_transaction",r.headers["Location"])
-        self.assertEqual(len(self.http.calls),0)
-
-    async def test_token_subject_mismatch_blocks_account(self):
-        state,cookie,binding=await self.begin_ok()
-        self.http.replies=[(200,{"state":state,"access_token":"x","user_id":123}),(200,{"user":{"user_id":987}})]
-        r=await self.callback(state,cookie,binding)
-        self.assertIn("login_failed",r.headers["Location"])
-        self.assertIsNone(self.store.get_user_for_identity("ok_vkid","54910694:987"))
-
-    async def test_link_cannot_switch_current_session(self):
-        user,_=self.store.get_or_create_user_for_identity("telegram","123")
-        other,_=self.store.get_or_create_user_for_identity("telegram","456")
-        _,state,cookies=await self.link_start(user)
-        _,token,_=self.store.create_session(other)
-        cookies["forestfair_session"]=token
-        r=await self.client.get(f"/api/auth/vk/callback?state={state}&code=x&device_id=d",cookies=cookies,allow_redirects=False)
-        self.assertIn("invalid_transaction",r.headers["Location"])
-        self.assertEqual(len(self.http.calls),0)
-
 
 class OAuthLogTests(unittest.TestCase):
     def test_queryless_logger(self):

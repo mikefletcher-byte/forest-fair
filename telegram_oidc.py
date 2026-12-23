@@ -430,6 +430,9 @@ async def handle_telegram_oidc_exchange(request: web.Request) -> web.Response:
         if not isinstance(payload, dict):
             raise ValueError("invalid request body")
         ticket = payload.get("ticket")
+        if isinstance(ticket, str) and ticket.startswith("ya."):
+            return web.json_response({"ok": False, "error": "invalid_or_expired_login_ticket"},
+                                     status=401, headers=_response_headers(request))
         session = auth_store.consume_login_ticket_and_create_session(
             ticket,
             device_label=request.headers.get("User-Agent", "")[:200] or None,
