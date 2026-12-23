@@ -386,6 +386,7 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(media,[{"type":"text","text":s.text},{"type":"photo","list":[{"id":"photo_token"}]},{"type":"link","url":w.SITE}])
                     state["created"]=True;return "55"
                 if method=="mediatopic.getByIds":
+                    self.assertEqual(kw["fields"],"media_topic.*,group_photo.*")
                     return {"media_topics":[{"id":"55","owner_ref":"group:"+w.OK_GROUP,"is_on_behalf_of_group":True,
                                              "is_sticky":state["pinned"],"media":[{"type":"text","text":s.text},{"type":"photo","photo_refs":["group_photo:123"]},{"type":"link","url":w.SITE}]}],
                             "stream_response":{"feeds":[{"owner_ref":"group:"+w.OK_GROUP,"topic_ref":"media_topic:55","pin_id":"event"}]}}
@@ -524,6 +525,20 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         sent=json.loads(client.call.await_args.kwargs["attachment"])
         self.assertEqual(sent["media"][1]["list"],[{"id":"approved_token"}])
         self.assertEqual(client.call.await_args.args[0],"mediatopic.edit")
+
+    async def test_ok_real_qualified_readback_without_sticky_requires_manual_pin(self):
+        spec=self.spec("ok")
+        client=NS(settings=NS(group=w.OK_GROUP),call=AsyncMock(return_value={
+            "media_topics":[{"id":"55","owner_ref":"group:"+w.OK_GROUP,
+                "is_on_behalf_of_group":True,"on_moderation":False,"is_product":False,
+                "has_more":False,"media":[{"type":"text","text":spec.text},
+                    {"type":"photo","photo_refs":["group_photo:5413485200915"]},
+                    {"type":"link","url":w.SITE}]}],
+            "entities":{"group_photos":[{"id":"5413485200915","ref":"group_photo:5413485200915"}]}}))
+        obj=a.OK(client)
+        self.assertEqual(await obj.verify(spec,"55",None,None),"manual")
+        self.assertEqual(client.call.await_args.kwargs["fields"],"media_topic.*,group_photo.*")
+        self.assertEqual(client.call.await_args.args[0],"mediatopic.getByIds")
 
     async def test_ok_no_pin_event_requires_manual_and_no_toggle(self):
         spec=self.spec("ok")

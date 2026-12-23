@@ -322,7 +322,8 @@ class OK:
         need(type(n) is int and n>=0,"ok_unknown_counter")
         return n
     async def get(self,rid):
-        d=await self.client.call("mediatopic.getByIds",topic_ids=rid,fields="*")
+        # FieldSets requires qualified entity names; bare * is API error 100.
+        d=await self.client.call("mediatopic.getByIds",topic_ids=rid,fields="media_topic.*,group_photo.*")
         rows=d.get("media_topics") if isinstance(d,dict) else None
         need(isinstance(rows,list) and len(rows)==1 and isinstance(rows[0],dict),"ok_readback_unknown")
         x=rows[0]
