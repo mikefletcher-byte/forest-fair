@@ -45,7 +45,7 @@ from consultant_format import STOREFRONT_URL, format_reply
 from auth_email import EmailCodeService
 from email_auth_api import register_email_auth_routes
 from ok_bot import OKConfig, run_ok_bot
-from ok_publisher import publish_ok_blog
+from ok_publisher import publish_ok_blog, publish_scheduled_ok_blog, Ledger as BlogLedger, digest as blog_digest
 from welcome_posts import handle_command as handle_welcome_command, welcome_text, note_review_post
 from web_chat_api import register_web_chat
 from telegram_auth import TelegramInitDataError, verify_telegram_init_data
@@ -527,7 +527,7 @@ async def get_vk_album_covers(session: aiohttp.ClientSession) -> list[str]:
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     }
     try:
-        async with session.get(url_desktop, headers=headers, ssl=False, timeout=12) as resp:
+        async with session.get(url_desktop, headers=headers, timeout=12) as resp:
             if resp.status == 200:
                 html = await resp.text()
                 raw_ids = re.findall(r"photo-" + str(VK_GROUP_ID) + r"_(\d+)", html)
@@ -562,7 +562,7 @@ async def vk_call_api(
         async with session.post(url, data=params, timeout=20) as resp:
             data = await resp.json()
             if "error" in data:
-                logging.warning("VK API Error (%s): %s", method, data["error"])
+                logging.warning("VK API Error (%s): code=%s", method, data["error"].get("error_code") if isinstance(data["error"],dict) else "unknown")
             return data
     except Exception as e:
         logging.warning("Ошибка соединения с VK API (%s): %s", method, e)
@@ -596,8 +596,10 @@ async def publish_vk_wall_post(
             (current_idx % len(covers)) + 1 if covers else 1,
             chosen_cover,
         )
+        return True
     else:
-        logging.error("Ошибка при публикации поста в ВК: %s", res)
+        logging.error("Ошибка при публикации поста в ВК.")
+        return False
 
 
 # =====================================================================
@@ -991,7 +993,7 @@ def split_telegram_text(text: str, max_length: int = 4000) -> list[str]:
     return chunks
 
 
-async def publish_blog_to_telegram(bot: Bot, chat_id, text: str, img_path: str | None = None) -> bool:
+async def publish_blog_to_telegram(bot: Bot, chat_id, text: str, img_path: str | None = None, *, stop_on_uncertain=False) -> bool:
     """Publish a post without letting a photo/caption failure suppress the text."""
     success = True
     caption_sent = False
@@ -1012,6 +1014,8 @@ async def publish_blog_to_telegram(bot: Bot, chat_id, text: str, img_path: str |
         except Exception as exc:
             success = False
             logging.warning("Не удалось отправить изображение блога в Telegram (%s).", type(exc).__name__)
+            if stop_on_uncertain:
+                return False
 
     if not caption_sent:
         chunks = split_telegram_text(text)
@@ -1029,6 +1033,8 @@ async def publish_blog_to_telegram(bot: Bot, chat_id, text: str, img_path: str |
                     "Не удалось отправить часть %s/%s поста в Telegram (%s).",
                     index + 1, len(chunks), type(exc).__name__,
                 )
+                if stop_on_uncertain:
+                    return False
 
     if success:
         logging.info("Пост блога отправлен в Telegram.")
@@ -1039,12 +1045,14 @@ async def publish_blog_to_telegram(bot: Bot, chat_id, text: str, img_path: str |
 
 async def generate_blog_article() -> str:
     topic = random.choice(BLOG_TOPICS)
+    unavailable = ", ".join(str(item.get("title") or sku) for sku, item in load_catalog().items() if item.get("available") is not True)
     prompt = (
         "Напиши увлекательный, познавательный и достоверный пост для блога нашего сообщества «Forest Fair — Лесная Ярмарка» (г. Томск) "
         "на тему: «" + topic + "».\n"
         "Требования:\n"
         "1. Заголовок и сам текст (3–4 емких абзаца, легко читаемых с телефона).\n"
         "2. Тон: теплый, научно-популярный, вдохновляющий на здоровый образ жизни и уважение к сибирской природе.\n"
+        f"Не рекламируй отсутствующие товары ({unavailable}). Не обещай лечебного эффекта.\n"
         "3. Не используй символы звездочек ** (пиши чистым текстом с красивыми эмодзи 🌲🌿🍵).\n"
         "4. В конце текста С НОВОЙ СТРОКИ отдельным абзацем оформи витрину строго так:\n\n"
         f"🛒 <a href='{TG_SHOP_LINK}'>Онлайн-витрина «Forest Fair»</a>\n"
@@ -1833,74 +1841,197 @@ async def customer_reminders_scheduler(bot: Bot):
             await save_reminders_async(reminders)
 
 
-async def deliver_ok_blog(article, img_path):
+async def deliver_ok_blog(article, img_path, *, scheduled=False):
     try:
         # TG/VK already attempted. A slow OK API cannot block other platforms.
-        await asyncio.wait_for(publish_ok_blog(article, img_path), timeout=60)
+        publisher = publish_scheduled_ok_blog if scheduled else publish_ok_blog
+        return await asyncio.wait_for(publisher(article, img_path), timeout=60)
     except Exception as exc:
         logging.warning("OK blog delivery failed (%s).", type(exc).__name__)
 
 
+def blog_next_run(now, db_path, *, initial_seed=None):
+    """Persist the three-day Tomsk cadence; skip missed slots rather than backfill."""
+    import sqlite3
+    from contextlib import closing
+    with closing(sqlite3.connect(db_path, timeout=5)) as conn, conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=FULL")
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("CREATE TABLE IF NOT EXISTS schedule (id INTEGER PRIMARY KEY CHECK(id=1), next_run TEXT NOT NULL)")
+        row = conn.execute("SELECT next_run FROM schedule WHERE id=1").fetchone()
+        if row:
+            next_run = datetime.fromisoformat(row[0])
+        elif initial_seed:
+            next_run = datetime.fromisoformat(initial_seed)
+            if (next_run.utcoffset() != timedelta(hours=7) or
+                    (next_run.hour, next_run.minute, next_run.second, next_run.microsecond) != (12, 0, 0, 0)):
+                raise ValueError("Invalid Tomsk migration seed")
+        else:
+            next_run = now.replace(hour=12, minute=0, second=0, microsecond=0)
+            if next_run <= now:
+                next_run += timedelta(days=1)
+        while next_run < now - timedelta(minutes=5):
+            next_run += timedelta(days=3)
+        conn.execute("INSERT OR REPLACE INTO schedule VALUES (1,?)", (next_run.isoformat(),))
+        return next_run
+
+
+def _blog_cycle_table(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS scheduled_cycles (
+        slot TEXT PRIMARY KEY, payload TEXT NOT NULL, payload_hash TEXT NOT NULL)""")
+
+
+def _blog_plan(ledger, slot):
+    from contextlib import closing
+    with closing(ledger.connect()) as db, db:
+        _blog_cycle_table(db)
+        row = db.execute("SELECT payload,payload_hash FROM scheduled_cycles WHERE slot=?", (slot,)).fetchone()
+        if row:
+            data = json.loads(row[0])
+            if blog_digest(data) != row[1] or data.get("slot") != slot or data.get("version") != 1:
+                raise ValueError("Corrupt scheduled blog plan")
+            return data
+        return None
+
+
+def _save_blog_plan(ledger, plan):
+    from contextlib import closing
+    with closing(ledger.connect()) as db, db:
+        _blog_cycle_table(db)
+        db.execute("INSERT INTO scheduled_cycles VALUES (?,?,?)",
+                   (plan["slot"], json.dumps(plan, ensure_ascii=False), blog_digest(plan)))
+
+
+def _latest_blog_resume(ledger, now):
+    """Only resume the latest unfinished plan, before its next scheduled slot."""
+    from contextlib import closing
+    with closing(ledger.connect()) as db, db:
+        _blog_cycle_table(db)
+        row=db.execute("SELECT slot FROM scheduled_cycles ORDER BY slot DESC LIMIT 1").fetchone()
+    if not row:
+        return None
+    slot=row[0]
+    due=datetime.fromisoformat(slot)
+    if due <= now < due + timedelta(days=3) and ledger.pending("scheduled-blog:"+slot)==("pending",):
+        return slot
+    return None
+
+
+def _blog_image_hash(path):
+    import hashlib
+    if not path:
+        return None
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+async def scheduled_blog_cycle(bot, slot, ledger):
+    # Reserve generation before the costly request. If interrupted before
+    # a plan is committed, fail closed: no regenerated article is sent.
+    key = "scheduled-blog:" + slot
+    if ledger.pending(key) == ("done",):
+        return "duplicate_or_pending"
+    plan = _blog_plan(ledger, slot)
+    if plan is None:
+        if not ledger.reserve(key):
+            return "duplicate_or_pending"
+        article = await generate_blog_article()
+        current_idx = get_and_advance_blog_index()
+        article = re.sub(r'([^\n])\s*(🛒?\s*<a\s+[^>]*>)', r'\1\n\n\2', article)
+        img_path = get_tg_blog_image_by_index(current_idx)
+        plan = {"version":1,"slot":slot,"article":article,
+                "tg":article.replace(WEBAPP_URL,TG_SHOP_LINK),
+                "vk":article.replace(TG_SHOP_LINK,WEBAPP_URL),
+                "index":current_idx,"image":img_path,"image_hash":_blog_image_hash(img_path),
+                "tg_target":GROUP_USERNAME,"vk_target":str(VK_GROUP_ID),
+                "ok_target":os.environ.get("OK_PUBLISHER_GROUP_ID",""),
+                "ok_mode":os.environ.get("OK_PUBLISHER_MODE","off"),
+                "ok_auto":os.environ.get("OK_PUBLISHER_AUTO_BLOG","0")}
+        _save_blog_plan(ledger, plan)
+    if ledger.pending(key) != ("pending",):
+        return "duplicate_or_pending"
+    article, current_idx, img_path = plan["article"],plan["index"],plan["image"]
+    tg_article, vk_article = plan["tg"],plan["vk"]
+    results = {}
+    async def attempt(platform, operation):
+        op = key + ":" + platform
+        # A committed reservation means the request *could* have reached
+        # the provider, even when the process crashed before receiving a reply.
+        if not ledger.reserve(op):
+            return "duplicate_or_pending"
+        targets = {"tg":GROUP_USERNAME,"vk":str(VK_GROUP_ID),"ok":os.environ.get("OK_PUBLISHER_GROUP_ID","")}
+        if plan[platform+"_target"] != targets[platform]:
+            ledger.finish(op,"target_changed")
+            return "target_changed"
+        if platform == "ok" and (plan.get("ok_mode") != os.environ.get("OK_PUBLISHER_MODE","off") or
+                                  plan.get("ok_auto") != os.environ.get("OK_PUBLISHER_AUTO_BLOG","0")):
+            ledger.finish(op,"policy_changed")
+            return "policy_changed"
+        if platform in {"tg","ok"}:
+            try:
+                unchanged = _blog_image_hash(img_path) == plan["image_hash"]
+            except OSError:
+                unchanged = False
+            if not unchanged:
+                ledger.finish(op,"image_changed")
+                return "image_changed"
+        content_key = "scheduled-blog-content:" + platform + ":" + blog_digest(" ".join(article.split()))
+        if platform != "ok" and not ledger.reserve(content_key):
+            ledger.finish(op, "duplicate_or_pending")
+            return "duplicate_or_pending"
+        try:
+            result = await operation()
+            if result is True or (isinstance(result, str) and result in {"published", "off", "review_required", "skipped", "duplicate_or_pending"}):
+                ledger.finish(op, str(result))
+                if platform != "ok": ledger.finish(content_key, str(result))
+            return result
+        except Exception as exc:
+            logging.warning("Scheduled blog %s failed (%s)", platform, type(exc).__name__)
+            return "failed"
+    async def vk_send():
+        async with aiohttp.ClientSession() as session:
+            return await publish_vk_wall_post(session, vk_article, current_idx=current_idx)
+    results["tg"] = await attempt("tg", lambda: publish_blog_to_telegram(bot, GROUP_USERNAME, tg_article, img_path, stop_on_uncertain=True))
+    results["vk"] = await attempt("vk", vk_send)
+    results["ok"] = await attempt("ok", lambda: deliver_ok_blog(vk_article, img_path, scheduled=True))
+    ledger.finish(key, "attempted")
+    logging.info("Scheduled blog results: %s", results)
+    return results
+
+
 async def auto_blog_scheduler(bot: Bot):
     tomsk_tz = ZoneInfo("Asia/Tomsk")
+    db_path = os.environ.get("BLOG_SCHEDULE_DB", os.path.join(BASE_DIR, "blog_schedule.sqlite3"))
+    ledger = BlogLedger(db_path)
     now = datetime.now(tomsk_tz)
-    next_run = now.replace(hour=12, minute=0, second=0, microsecond=0)
-    if next_run <= now:
-        next_run += timedelta(days=1)
-
-    logging.info(
-        "Планировщик авто-публикаций запущен. Следующая публикация: %s (Asia/Tomsk); далее каждые 3 дня.",
-        next_run.isoformat(),
-    )
-
+    try:
+        next_run = blog_next_run(now, db_path, initial_seed=os.environ.get("BLOG_SCHEDULE_FIRST_RUN"))
+        interrupted = _latest_blog_resume(ledger, now)
+    except Exception as exc:
+        logging.error("Blog scheduler unavailable (%s)", type(exc).__name__)
+        return
+    if interrupted:
+        try:
+            await scheduled_blog_cycle(bot, interrupted, ledger)
+        except Exception as exc:
+            logging.warning("Interrupted blog cycle blocked (%s)", type(exc).__name__)
     while True:
         delay = (next_run - datetime.now(tomsk_tz)).total_seconds()
         if delay > 0:
             await asyncio.sleep(delay)
-
         try:
-            article = await generate_blog_article()
-            current_idx = get_and_advance_blog_index()
-
-            # Принудительно отделяем витрину переносом строки
-            article = re.sub(r'([^\n])\s*(🛒?\s*<a\s+[^>]*>)', r'\1\n\n\2', article)
-
-            tg_article = article.replace(WEBAPP_URL, TG_SHOP_LINK)
-            vk_article = article.replace(TG_SHOP_LINK, WEBAPP_URL)
-
-            img_path = get_tg_blog_image_by_index(current_idx)
-
-            try:
-                tg_ok = await publish_blog_to_telegram(
-                    bot, GROUP_USERNAME, tg_article, img_path
-                )
-            except Exception as exc:
-                tg_ok = False
-                logging.warning("Telegram blog delivery failed (%s).", type(exc).__name__)
-
-            # VK must be attempted independently of Telegram's result.
-            try:
-                async with aiohttp.ClientSession() as session:
-                    await publish_vk_wall_post(session, vk_article, current_idx=current_idx)
-            except Exception as exc:
-                logging.warning(
-                    "Не удалось опубликовать пост в VK (%s).",
-                    type(exc).__name__,
-                )
-
-            await deliver_ok_blog(vk_article, img_path)
-
-            if tg_ok:
-                logging.info("Пост блога отправлен в Telegram.")
-
-        except Exception as e:
-            logging.warning("Ошибка авто-публикации блога: %s", e)
-        finally:
-            next_run += timedelta(days=3)
-            logging.info(
-                "Следующая авто-публикация запланирована на %s (Asia/Tomsk).",
-                next_run.isoformat(),
-            )
+            await scheduled_blog_cycle(bot, next_run.isoformat(), ledger)
+        except Exception as exc:
+            logging.warning("Scheduled blog cycle failed (%s)", type(exc).__name__)
+        # A cancellation leaves the old slot durable; restart resumes only
+        # unclaimed platforms. Otherwise advance the persisted cadence.
+        try:
+            next_run = blog_next_run(max(datetime.now(tomsk_tz), next_run + timedelta(minutes=6)), db_path)
+        except Exception as exc:
+            logging.error("Blog scheduler unavailable (%s)", type(exc).__name__)
+            return
+        logging.info("Next scheduled blog: %s (Asia/Tomsk)", next_run.isoformat())
 
 
 async def vk_long_poll_listener(bot: Bot):

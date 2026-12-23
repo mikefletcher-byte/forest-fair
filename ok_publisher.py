@@ -443,6 +443,83 @@ async def publish_ok_blog(article, photo=None, *, env=None):
         return "failed"
 
 
+def automatic_blog_preview(article, photo, *, group):
+    """Policy for unattended tea-culture articles; skip ambiguous/non-tea material."""
+    preview = blog_preview(article, photo, group=group)
+    text = preview["text"]
+    if re.search(r"гриб|лисич|ежов|трав|дикорос|сбор|саган|доз|здоров|болез|снижа|повыша|кортизол|нейро|антиокс|профилак|лекар|терап|эффект|цен[ауы]|рубл|₽|в наличии|нет в наличии|купить|заказ|скидк|[*#]|\bwww\.", text, re.I):
+        raise OKError("automatic_content_requires_review")
+    return preview
+
+
+def render_blog_html(preview):
+    """Self-contained local preview, with escaped plain text and verified image."""
+    import base64
+    from html import escape
+    fingerprint = post_hash(preview)
+    photo = ""
+    if preview["photo"]:
+        item = preview["photo"]
+        data = Path(item["path"]).read_bytes()
+        if len(data) > MAX_PHOTO or hashlib.sha256(data).hexdigest() != item["sha256"]:
+            raise OKError("preview_photo_changed")
+        mime, _ = photo_mime(data)
+        photo = '<img alt="Фото статьи" src="data:' + mime + ';base64,' + base64.b64encode(data).decode("ascii") + '">'
+    return ('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>Forest Fair | Предпросмотр ОК</title><style>body{background:#eff1ea;color:#273d31;font:17px/1.6 system-ui;margin:0;padding:24px}main{max-width:680px;margin:auto;background:white;border-radius:20px;padding:24px}img{width:100%;height:auto;border-radius:12px}p{white-space:pre-wrap}small{overflow-wrap:anywhere;display:block;color:#626e64}a{color:#31583c}</style>'
+            '<main><small>Предпросмотр • без публикации • группа ' + escape(preview["group_id"]) + '</small>'
+            '<h1>Forest Fair · Лесной блог</h1>' + photo + '<p>' + escape(preview["text"]) + '</p>'
+            '<a href="' + escape(preview["link"], quote=True) + '">Чайный каталог Forest Fair</a>'
+            '<small>SHA-256: ' + fingerprint + '</small></main></html>')
+
+
+async def publish_scheduled_ok_blog(article, photo=None, *, env=None):
+    """Only the current cycle may be sent; never drain stale approved files."""
+    try:
+        settings = Settings(env)
+        if settings.mode == "off":
+            return "off"
+        source = os.environ if env is None else env
+        automatic = source.get("OK_PUBLISHER_AUTO_BLOG") == "1"
+        if automatic:
+            # The rotating VK/TG cover can be unrelated. Use only a photo of
+            # an available tea in the shared catalog, or publish without photo.
+            from cart import load_catalog
+            catalog = load_catalog()
+            eligible = [sku for sku in ("gaba_tea", "gaba_topaz", "gaba_diamond", "puer_tea", "puer_xiatuo")
+                        if catalog.get(sku, {}).get("available") is True]
+            if not eligible:
+                return "skipped"
+            if photo is None or Path(photo).stem not in eligible:
+                photo = next((ROOT / "Pictures" / (sku + ".jpg") for sku in eligible
+                              if (ROOT / "Pictures" / (sku + ".jpg")).is_file()), None)
+        preview = (automatic_blog_preview if automatic else blog_preview)(
+            article, photo, group=settings.group)
+        fingerprint = post_hash(preview)
+        settings.preview.mkdir(parents=True, exist_ok=True)
+        (settings.preview / ("post-" + fingerprint + ".json")).write_text(
+            compact(preview), encoding="utf-8")
+        (settings.preview / ("post-" + fingerprint + ".html")).write_text(
+            render_blog_html(preview), encoding="utf-8")
+        if settings.mode != "live":
+            return "review_required"
+        if automatic:
+            # Explicit, separately audited deployment opt-in. Authorization
+            # is confined to this validated group, article and image.
+            settings.approved.add(fingerprint)
+        if fingerprint not in settings.approved:
+            return "review_required"
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25, connect=8)) as session:
+            return await send_blog(Client(session, settings, allow_write=True),
+                                   Ledger(settings.db), preview)
+    except OKError as exc:
+        logging.warning("Scheduled OK blog: %s", exc)
+        return "skipped"
+    except Exception as exc:
+        logging.warning("Scheduled OK blog failed (%s)", type(exc).__name__)
+        return "failed"
+
+
 async def cli(args):
     settings = Settings()
     if args.preview_file:

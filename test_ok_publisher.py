@@ -929,3 +929,177 @@ class AuditMarketTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScheduledArticleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_current_only_dry_run_no_network(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            cfg, env=settings(root)
+            env["OK_PUBLISHER_MODE"]="dry-run"
+            env["OK_PUBLISHER_AUTO_BLOG"]="1"
+            with patch.object(pub.aiohttp,"ClientSession",side_effect=AssertionError("network forbidden")):
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная культура.",env=env),"review_required")
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чай лечит болезни.",env=env),"skipped")
+            self.assertEqual(len(list(cfg.preview.glob("post-*.json"))),1)
+            self.assertEqual(len(list(cfg.preview.glob("post-*.html"))),1)
+            self.assertFalse(cfg.db.exists())
+
+    async def test_no_stale_approved_article(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg,env=settings(Path(d))
+            env["OK_PUBLISHER_MODE"]="live"
+            old=pub.blog_preview("Чайная церемония.",group=cfg.group)
+            fp=pub.post_hash(old)
+            cfg.preview.mkdir(parents=True)
+            (cfg.preview/("post-"+fp+".json")).write_text(pub.compact(old),encoding="utf-8")
+            env["OK_PUBLISHER_APPROVED_POSTS"]=fp
+            with patch.object(pub.aiohttp,"ClientSession",side_effect=AssertionError("network forbidden")):
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная посуда.",env=env),"review_required")
+
+    async def test_automatic_cycle_reuses_generation_and_reserves_unknowns(self):
+        import bot
+        from datetime import datetime, timezone, timedelta
+        with tempfile.TemporaryDirectory() as d:
+            ledger=pub.Ledger(Path(d)/"schedule.sqlite3")
+            gen=AsyncMock(return_value="Чайная культура.")
+            tg=AsyncMock(side_effect=RuntimeError("network"))
+            vk=AsyncMock(return_value=True)
+            ok=AsyncMock(return_value="review_required")
+            with patch.object(bot,"generate_blog_article",gen), \
+                 patch.object(bot,"get_and_advance_blog_index",return_value=1), \
+                 patch.object(bot,"get_tg_blog_image_by_index",return_value=None), \
+                 patch.object(bot,"publish_blog_to_telegram",tg), \
+                 patch.object(bot,"publish_vk_wall_post",vk), \
+                 patch.object(bot,"deliver_ok_blog",ok):
+                r=await bot.scheduled_blog_cycle(Mock(),"slot",ledger)
+                self.assertEqual(r,{"tg":"failed","vk":True,"ok":"review_required"})
+                self.assertEqual(await bot.scheduled_blog_cycle(Mock(),"slot",ledger),"duplicate_or_pending")
+                gen.assert_awaited_once()
+                self.assertEqual(ledger.pending("scheduled-blog:slot:tg"),("pending",))
+                self.assertEqual(ledger.pending("scheduled-blog:slot:vk"),("done",))
+                self.assertEqual(ok.await_count,1)
+                self.assertEqual((await bot.scheduled_blog_cycle(Mock(),"next",ledger))["vk"],"duplicate_or_pending")
+                vk.assert_awaited_once()
+            now=datetime(2026,12,23,10,tzinfo=timezone(timedelta(hours=7)))
+            first=bot.blog_next_run(now,ledger.path)
+            self.assertEqual(first.hour,12)
+            self.assertEqual(bot.blog_next_run(now.replace(hour=11),ledger.path),first)
+            self.assertEqual(bot.blog_next_run(now.replace(hour=13),ledger.path).day,26)
+
+    async def test_auto_live_current_only_and_pending_no_repeat(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            cfg,env=settings(root)
+            env["OK_PUBLISHER_AUTO_BLOG"]="1"
+            # Fake transport, real validation/reservation. No credentials leave process.
+            session=Mock()
+            session.post=Mock(return_value=Response("987"))
+            session_cm=Mock()
+            session_cm.__aenter__=AsyncMock(return_value=session)
+            session_cm.__aexit__=AsyncMock(return_value=False)
+            with patch.object(pub,"ROOT",root), patch.object(pub.aiohttp,"ClientSession",return_value=session_cm):
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная посуда.",env=env),"published")
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная посуда.",env=env),"duplicate_or_pending")
+                self.assertEqual(session.post.call_count,1)
+                session.post.return_value=Response(error=asyncio.TimeoutError())
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная церемония.",env=env),"skipped")
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная церемония.",env=env),"duplicate_or_pending")
+                self.assertEqual(session.post.call_count,2)
+
+    async def test_resume_only_unattempted_platforms_after_interruption(self):
+        import bot
+        from datetime import datetime, timezone, timedelta
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"schedule.sqlite3"
+            ledger=pub.Ledger(path)
+            slot="2026-12-24T12:00:00+07:00"
+            gen=AsyncMock(return_value="Чайная культура.")
+            tg=AsyncMock(side_effect=asyncio.CancelledError)
+            vk=AsyncMock(return_value=True)
+            ok=AsyncMock(return_value="published")
+            with patch.object(bot,"generate_blog_article",gen), \
+                 patch.object(bot,"get_and_advance_blog_index",return_value=3), \
+                 patch.object(bot,"get_tg_blog_image_by_index",return_value=None), \
+                 patch.object(bot,"publish_blog_to_telegram",tg), \
+                 patch.object(bot,"publish_vk_wall_post",vk), \
+                 patch.object(bot,"deliver_ok_blog",ok):
+                with self.assertRaises(asyncio.CancelledError):
+                    await bot.scheduled_blog_cycle(Mock(),slot,ledger)
+                self.assertEqual(ledger.pending("scheduled-blog:"+slot+":tg"),("pending",))
+                self.assertIsNone(ledger.pending("scheduled-blog:"+slot+":vk"))
+                fresh=pub.Ledger(path)
+                now=datetime.fromisoformat("2026-12-24T12:30:00+07:00")
+                self.assertEqual(bot._latest_blog_resume(fresh,now),slot)
+                result=await bot.scheduled_blog_cycle(Mock(),slot,fresh)
+                self.assertEqual(result,{"tg":"duplicate_or_pending","vk":True,"ok":"published"})
+                gen.assert_awaited_once()
+                tg.assert_awaited_once()
+                vk.assert_awaited_once()
+                ok.assert_awaited_once()
+                self.assertEqual(vk.call_args.args[1],"Чайная культура.")
+                self.assertIsNone(bot._latest_blog_resume(fresh,now))
+
+    async def test_generation_interrupted_never_regenerates(self):
+        import bot
+        with tempfile.TemporaryDirectory() as d:
+            ledger=pub.Ledger(Path(d)/"schedule.sqlite3")
+            gen=AsyncMock(side_effect=asyncio.CancelledError)
+            with patch.object(bot,"generate_blog_article",gen):
+                with self.assertRaises(asyncio.CancelledError):
+                    await bot.scheduled_blog_cycle(Mock(),"slot",ledger)
+                self.assertEqual(await bot.scheduled_blog_cycle(Mock(),"slot",ledger),"duplicate_or_pending")
+                gen.assert_awaited_once()
+
+    async def test_telegram_uncertain_caption_does_not_send_text_again(self):
+        import bot
+        with tempfile.TemporaryDirectory() as d:
+            photo=Path(d)/"cover.jpg"
+            photo.write_bytes(b"fixture")
+            tg=Mock(send_photo=AsyncMock(side_effect=TimeoutError),send_message=AsyncMock())
+            self.assertFalse(await bot.publish_blog_to_telegram(tg,"@group","Чай",str(photo),stop_on_uncertain=True))
+            tg.send_photo.assert_awaited_once()
+            tg.send_message.assert_not_awaited()
+
+    def test_seed_migration_persists_across_processes(self):
+        import bot
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"schedule.sqlite3"
+            now=datetime.fromisoformat("2026-12-23T19:00:00+07:00")
+            actual="2026-12-24T12:00:00+07:00"
+            self.assertEqual(bot.blog_next_run(now,path,initial_seed=actual).isoformat(),actual)
+            self.assertEqual(bot.blog_next_run(now,path,initial_seed="2026-12-26T12:00:00+07:00").isoformat(),actual)
+            after=datetime.fromisoformat("2026-12-24T12:06:00+07:00")
+            self.assertEqual(bot.blog_next_run(after,path).isoformat(),"2026-12-27T12:00:00+07:00")
+            later=datetime.fromisoformat("2026-12-26T11:00:00+07:00")
+            self.assertEqual(bot.blog_next_run(later,path).isoformat(),"2026-12-27T12:00:00+07:00")
+            with self.assertRaises(ValueError):
+                bot.blog_next_run(now,Path(d)/"bad.sqlite3",initial_seed="2026-12-24T11:00:00+07:00")
+
+    async def test_resume_keeps_success_and_unknown_and_blocks_new_ok_policy(self):
+        import bot, os
+        with tempfile.TemporaryDirectory() as d:
+            ledger=pub.Ledger(Path(d)/"schedule.sqlite3")
+            slot="2026-12-24T12:00:00+07:00"
+            gen=AsyncMock(return_value="Чай.")
+            tg=AsyncMock(return_value=True)
+            vk=AsyncMock(side_effect=asyncio.CancelledError)
+            ok=AsyncMock(return_value="published")
+            with patch.object(bot,"generate_blog_article",gen), \
+                 patch.object(bot,"get_and_advance_blog_index",return_value=3), \
+                 patch.object(bot,"get_tg_blog_image_by_index",return_value=None), \
+                 patch.object(bot,"publish_blog_to_telegram",tg), \
+                 patch.object(bot,"publish_vk_wall_post",vk), \
+                 patch.object(bot,"deliver_ok_blog",ok):
+                with patch.dict(os.environ,{"OK_PUBLISHER_MODE":"off"}):
+                    with self.assertRaises(asyncio.CancelledError):
+                        await bot.scheduled_blog_cycle(Mock(),slot,ledger)
+                self.assertEqual(ledger.pending("scheduled-blog:"+slot+":tg"),("done",))
+                self.assertEqual(ledger.pending("scheduled-blog:"+slot+":vk"),("pending",))
+                with patch.dict(os.environ,{"OK_PUBLISHER_MODE":"live","OK_PUBLISHER_AUTO_BLOG":"1"}):
+                    result=await bot.scheduled_blog_cycle(Mock(),slot,ledger)
+                self.assertEqual(result["ok"],"policy_changed")
+                tg.assert_awaited_once()
+                vk.assert_awaited_once()
+                ok.assert_not_awaited()

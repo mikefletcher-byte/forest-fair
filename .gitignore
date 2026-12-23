@@ -104,3 +104,5 @@ ok_previews/
 .env.welcome
 welcome.sqlite3*
 welcome_media/
+
+blog_schedule.sqlite3*
