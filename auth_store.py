@@ -145,7 +145,7 @@ class AuthStore:
             return user_id, True
 
     def link_identity(
-        self, user_id: int, provider: str, provider_id: str | int
+        self, user_id: int, provider: str, provider_id: str | int, *, session_id: int | None = None
     ) -> None:
         """Link a previously verified identity to an existing active user."""
         provider, provider_id = self.normalize_identity(provider, provider_id)
@@ -158,6 +158,12 @@ class AuthStore:
             ).fetchone()
             if not user or not user["is_active"]:
                 raise InactiveUser("Forest Fair account is unavailable")
+
+            if session_id is not None and not conn.execute(
+                "SELECT 1 FROM sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>?",
+                (session_id, user_id, now),
+            ).fetchone():
+                raise InactiveUser("Linking session is unavailable")
 
             existing = conn.execute(
                 "SELECT user_id FROM auth_links WHERE provider = ? AND provider_id = ?",
