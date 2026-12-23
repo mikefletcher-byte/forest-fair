@@ -45,6 +45,8 @@ from consultant_format import STOREFRONT_URL, format_reply
 from auth_email import EmailCodeService
 from email_auth_api import register_email_auth_routes
 from ok_bot import OKConfig, run_ok_bot
+from ok_publisher import publish_ok_blog
+from welcome_posts import handle_command as handle_welcome_command, welcome_text, note_review_post
 from web_chat_api import register_web_chat
 from telegram_auth import TelegramInitDataError, verify_telegram_init_data
 from vk_auth import (
@@ -736,16 +738,8 @@ WELCOME_TEXT = (
     "• 💻 Digital-архитектура: @DJonWeaK"
 )
 
-GROUP_POST_TEXT = (
-    "🌲 <b>«Forest Fair — Лесная Ярмарка» (г. Томск)</b> 🌲\n\n"
-    "Добро пожаловать в нашу таежную лавку! Мы бережно собираем и заготавливаем "
-    "сибирские дикоросы, лесные грибы, мицелий ежовика, травяные сборы и премиальные чаи (Габба, Пуэр).\n\n"
-    "🎁 Промокод <b>FOREST10</b> дает скидку <b>10%</b> на любую продукцию!\n"
-    "🚚 Бесплатная доставка при заказе от 5 000 ₽!\n\n"
-    "👤 <b>Заказы и консультации:</b> @MBarukh (Матвей)\n"
-    "💻 <b>Автор Digital-архитектуры:</b> @DJonWeaK\n\n"
-    "👇 <b>Нажмите на нужную кнопку ниже для перехода в витрину или к консультанту:</b>"
-)
+GROUP_POST_TEXT = welcome_text("tg")
+
 
 CATALOG_TEXT = (
     "🍄 <b>АКТУАЛЬНЫЙ КАТАЛОГ И ЦЕНЫ «Forest Fair»</b> 🌲\n\n"
@@ -1159,73 +1153,15 @@ async def cmd_set_track(message: Message, bot: Bot):
     )
 
 
-@dp.message(Command("post"))
-@dp.channel_post(Command("post"))
-async def cmd_post_for_group(message: Message):
-    await check_and_save_manager(message.from_user)
-    try:
-        await message.delete()
-    except Exception:
-        pass
-    post_msg = await send_photo_fast(message, GROUP_POST_TEXT, get_group_post_kb())
-    if post_msg:
-        try:
-            await post_msg.pin(disable_notification=False)
-        except Exception as e:
-            logging.warning("Не удалось закрепить сообщение: %s", e)
+@dp.message(Command("post", "posttg", "postvk", "postok", "posthelp"))
+@dp.channel_post(Command("post", "posttg", "postvk", "postok", "posthelp"))
+async def cmd_welcome(message: Message, bot: Bot):
+    # Never bootstrap admin identity from a publication command. Anonymous
+    # channel posts have no verifiable admin user and are deliberately denied.
+    command = ((message.text or "").split(maxsplit=1) or [""])[0].split("@", 1)[0].lstrip("/").lower()
+    await handle_welcome_command(message, bot, command,
+                                 get_saved_id(ADMIN_CHAT_ID_FILE), VK_TOKEN)
 
-@dp.message(Command("postvk"))
-@dp.channel_post(Command("postvk"))
-async def cmd_post_vk_manual(message: Message):
-    await check_and_save_manager(message.from_user)
-    try:
-        await message.delete()
-    except Exception:
-        pass
-
-    vk_post_text = (
-        "🌲 Добро пожаловать в таежную лавку «Forest Fair — Лесная Ярмарка» (г. Томск)! 🦌\n\n"
-        "Мы бережно собираем и заготавливаем для вас натуральные дары томской тайги и Алтая, "
-        "а также привозим проверенные сорта ферментированного чая.\n\n"
-        "🛒 НАШ ОНЛАЙН-МАГАЗИН\n"
-        "🌲 Forest Fair — Лесная Ярмарка\n"
-        f"🔗 Перейти в витрину: {WEBAPP_URL}\n"
-        "⚖️ Выбор веса, фасовки и оформление заказа онлайн.\n\n"
-        "🍄 Что вы найдете в нашей лавке:\n"
-        "• Мицелий Ежовика Гребенчатого (Россия) — розница от 100 г и опт от 10 кг для ясного ума и фокуса\n"
-        "• Свежая отборная сибирская лисичка 1-го и 2-го сорта\n"
-        "• Целебный антипаразитарный сбор таежных трав\n"
-        "• Премиальный ферментированный чай: Габба (Рубиновая, Топаз, Бриллиант) и бодрящий Пуэр\n"
-        "• Таежные дикоросы правильной бережной заготовки\n\n"
-        "🎁 Промокод FOREST10 дает скидку 10% на весь ассортимент!\n\n"
-        "🚚 Доставка и самовывоз:\n"
-        "• Самовывоз в г. Томск\n"
-        "• Доставка по всей России (курьер / ТК). При заказе от 5 000 ₽ — доставка БЕСПЛАТНО!\n"
-        "• Оплата: переводом или наличными\n\n"
-        f"💬 Напишите нам в [club{VK_GROUP_ID}|сообщения группы] — наш онлайн-консультант "
-        "круглосуточно поможет с подбором продукции!\n"
-        "👤 Менеджер по заказам: Матвей (+7 (996) 636-45-66 | TG: @MBarukh)"
-    )
-
-    final_vk_text = clean_html_for_vk(vk_post_text)
-    target_attachment = "photo-236995482_457239107"
-
-    async with aiohttp.ClientSession() as session:
-        params = {
-            "owner_id": "-" + str(VK_GROUP_ID),
-            "from_group": "1",
-            "message": final_vk_text,
-            "attachments": target_attachment,
-        }
-        res = await vk_call_api(session, "wall.post", params)
-
-        if res.get("response", {}).get("post_id"):
-            post_id = res["response"]["post_id"]
-            logging.info("Пост успешно опубликован в ВК через /postvk! ID: %s", post_id)
-            await message.answer(f"✅ Пост успешно опубликован на стену ВКонтакте! ID: {post_id}")
-        else:
-            logging.warning("Не удалось опубликовать пост в ВК: %s", res)
-            await message.answer("❌ Ошибка публикации в ВК. Проверьте логи.")
 
 @dp.message(Command("reset_index"))
 async def cmd_reset_index(message: Message):
@@ -1282,6 +1218,12 @@ async def cmd_post_review_header(message: Message, bot: Bot):
             await sent_msg.pin(disable_notification=False)
         except Exception as e:
             logging.warning("Не удалось закрепить отзыв: %s", e)
+        # A local, best-effort record of purpose and ID; does not alter review
+        # content, sending, original pin behavior, or any result to the user.
+        try:
+            await asyncio.to_thread(note_review_post, sent_msg)
+        except Exception as exc:
+            logging.warning("Не удалось сохранить ID отзыва (%s).", type(exc).__name__)
 
 
 @dp.message(Command("blog"))
@@ -1324,6 +1266,11 @@ async def cmd_publish_blog_now(message: Message, bot: Bot):
             await publish_vk_wall_post(session, vk_article, current_idx=current_idx)
     except Exception as exc:
         logging.warning("Не удалось опубликовать пост блога в VK (%s).", type(exc).__name__)
+
+
+    # OK is a separate destination; only the configured admin may request it manually.
+    if message.from_user and message.from_user.id == get_saved_id(ADMIN_CHAT_ID_FILE):
+        await deliver_ok_blog(vk_article, img_path)
 
 
 @dp.message(CommandStart())
@@ -1879,6 +1826,14 @@ async def customer_reminders_scheduler(bot: Bot):
             await save_reminders_async(reminders)
 
 
+async def deliver_ok_blog(article, img_path):
+    try:
+        # TG/VK already attempted. A slow OK API cannot block other platforms.
+        await asyncio.wait_for(publish_ok_blog(article, img_path), timeout=60)
+    except Exception as exc:
+        logging.warning("OK blog delivery failed (%s).", type(exc).__name__)
+
+
 async def auto_blog_scheduler(bot: Bot):
     tomsk_tz = ZoneInfo("Asia/Tomsk")
     now = datetime.now(tomsk_tz)
@@ -1925,6 +1880,8 @@ async def auto_blog_scheduler(bot: Bot):
                     "Не удалось опубликовать пост в VK (%s).",
                     type(exc).__name__,
                 )
+
+            await deliver_ok_blog(vk_article, img_path)
 
             if tg_ok:
                 logging.info("Пост блога отправлен в Telegram.")
