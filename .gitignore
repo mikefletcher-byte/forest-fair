@@ -92,3 +92,15 @@ picttovps.py
 Сжать.bat
 Стоп.bat
 Pictures/*.txt
+# Independent OK Publisher runtime files
+ok_previews/
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Encrypted local OP secrets must remain outside checkout
+*.dpapi
+
+# Private manual welcome configuration and durable journal
+.env.welcome
+welcome.sqlite3*
+welcome_media/

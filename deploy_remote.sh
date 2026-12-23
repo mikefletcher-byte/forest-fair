@@ -11,6 +11,11 @@ FILES=(
   consultant_format.py
   ok_api.py
   ok_bot.py
+  ok_publisher.py
+  welcome_posts.py
+  welcome_adapters.py
+  welcome_inspect.py
+  ok_market.py
   ok_consultant.py
   consultant_core.py
   web_consultant.py
