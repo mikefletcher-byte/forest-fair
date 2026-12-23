@@ -6,6 +6,7 @@ import hashlib
 import logging
 import re
 import secrets
+import time
 from urllib.parse import urlencode, urlsplit
 
 from aiohttp import ClientError, ClientTimeout, web
@@ -53,8 +54,17 @@ def _single(query, key: str, max_len: int) -> str | None:
     return values[0]
 
 
+def _ok_login_deadline(app) -> int | None:
+    """Fail closed: owner-only test needs an absolute server-side deadline."""
+    raw = app.get("ok_login_until", "")
+    if app.get("ok_login_enabled") is not True or not isinstance(raw, str) or not re.fullmatch(r"[0-9]{10}", raw):
+        return None
+    deadline = int(raw)
+    return deadline if time.time() < deadline else None
+
+
 async def handle_ok_auth_status(request: web.Request):
-    return web.json_response({"ok": True, "enabled": request.app.get("ok_login_enabled") is True},
+    return web.json_response({"ok": True, "enabled": _ok_login_deadline(request.app) is not None},
                              headers=_headers(request))
 
 
@@ -72,7 +82,7 @@ async def handle_vk_auth_start(request: web.Request) -> web.Response:
 
 async def _start(request, *, ok=False, link=False):
     app = request.app
-    if ok and app.get("ok_login_enabled") is not True:
+    if ok and _ok_login_deadline(app) is None:
         return web.json_response({"ok": False, "error": "ok_auth_unavailable"}, status=503, headers=_headers(request))
     link_session = None
     if ok:
@@ -150,7 +160,8 @@ async def handle_vk_auth_callback(request: web.Request) -> web.Response:
     # A legacy ordinary VK cookie has no dot and retains its behavior.
     link_flow = binding.startswith("l.")
     ok_flow = link_flow or binding.startswith("o.")
-    if ok_flow and app.get("ok_login_enabled") is not True:
+    deadline = _ok_login_deadline(app) if ok_flow else None
+    if ok_flow and deadline is None:
         fail("temporarily_unavailable")
     def current_link_session():
         session, method = get_authenticated_session(request, store)
@@ -213,12 +224,14 @@ async def handle_vk_auth_callback(request: web.Request) -> web.Response:
             identity_id = app_id + ":" + str(vk_id)
         else:
             identity_provider, identity_id = "vk", str(vk_id)
+        if ok_flow and _ok_login_deadline(app) is None:
+            fail("temporarily_unavailable")
         if link_flow:
             session = current_link_session()
             user_id = int(session["user_id"])
-            store.link_identity(user_id, identity_provider, identity_id, session_id=session["session_id"])
+            store.link_identity(user_id, identity_provider, identity_id, session_id=session["session_id"], not_after=deadline)
         else:
-            user_id, _ = store.get_or_create_user_for_identity(identity_provider, identity_id)
+            user_id, _ = store.get_or_create_user_for_identity(identity_provider, identity_id, not_after=deadline)
         if isinstance(user, dict) and not link_flow:
             vk_first = user.get("first_name")
             vk_last = user.get("last_name")
@@ -229,7 +242,9 @@ async def handle_vk_auth_callback(request: web.Request) -> web.Response:
                 vk_avatar = None
             if vk_display_name or vk_avatar:
                 store.save_user_profile(user_id, display_name=vk_display_name, avatar_url=vk_avatar)
-        ticket = store.create_login_ticket(user_id)
+        if ok_flow and _ok_login_deadline(app) is None:
+            fail("temporarily_unavailable")
+        ticket = store.create_login_ticket(user_id, expires_not_after=deadline)
         response = web.Response(
             status=302, headers={"Location": FRONTEND_URL + "#vk_ticket=" + ticket, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
         )

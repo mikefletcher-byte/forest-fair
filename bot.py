@@ -1719,6 +1719,7 @@ async def start_http_api(bot: Bot):
     app["vk_id_app_id"] = VK_ID_APP_ID
     app["vk_redirect_uri"] = VK_ID_REDIRECT_URI
     app["ok_login_enabled"] = os.environ.get("OK_LOGIN_ENABLED") == "1"
+    app["ok_login_until"] = os.environ.get("OK_LOGIN_CANARY_UNTIL", "")
     app["vk_http_session"] = vk_http_session
     app["cors_headers"] = cors_headers
     app["telegram_oidc_http"] = oidc_http_session

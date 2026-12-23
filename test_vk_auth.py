@@ -1,4 +1,4 @@
-import base64, hashlib, tempfile, unittest
+import base64, hashlib, tempfile, unittest, time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from aiohttp import web
@@ -122,6 +122,7 @@ class OKFlowTests(VKHTTPFlowTests):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.client.server.app["ok_login_enabled"] = True
+        self.client.server.app["ok_login_until"] = str(int(time.time())+600)
 
     async def begin_ok(self):
         resp = await self.client.get("/api/auth/ok/start",allow_redirects=False)
@@ -171,6 +172,59 @@ class OKFlowTests(VKHTTPFlowTests):
         r=await self.client.get("/api/auth/ok/start",allow_redirects=False)
         self.assertEqual(r.status,503)
         self.assertEqual(len(self.http.calls),0)
+
+    async def test_missing_invalid_or_expired_deadline_fails_closed(self):
+        for deadline in ("", "bad", str(int(time.time())-1)):
+            self.client.server.app["ok_login_until"] = deadline
+            status = await self.client.get("/api/auth/ok/status")
+            self.assertFalse((await status.json())["enabled"])
+            start = await self.client.get("/api/auth/ok/start",allow_redirects=False)
+            self.assertEqual(start.status,503)
+            link = await self.client.post("/api/auth/ok/link")
+            self.assertEqual(link.status,503)
+        self.assertEqual(len(self.http.calls),0)
+        # Ordinary VK login is independent of the owner-test deadline.
+        r, *_ = await self.begin()
+        self.assertEqual(r.status,302)
+
+    async def test_callback_after_deadline_never_calls_provider(self):
+        state,cookie,binding=await self.begin_ok()
+        self.client.server.app["ok_login_until"] = str(int(time.time())-1)
+        r=await self.callback(state,cookie,binding)
+        self.assertIn("temporarily_unavailable",r.headers["Location"])
+        self.assertEqual(len(self.http.calls),0)
+
+    async def test_deadline_expires_during_provider_call_no_identity(self):
+        state,cookie,binding=await self.begin_ok()
+        self.http.replies=[(200,{"state":state,"access_token":"x","user_id":987}),(200,{"user":{"user_id":987}})]
+        original=self.http.post
+        async def expire(url,**kwargs):
+            result=await original(url,**kwargs)
+            if url==VK_USER_INFO_URL:
+                self.client.server.app["ok_login_until"] = str(int(time.time())-1)
+            return result
+        self.http.post=expire
+        r=await self.callback(state,cookie,binding)
+        self.assertIn("temporarily_unavailable",r.headers["Location"])
+        self.assertIsNone(self.store.get_user_for_identity("ok_vkid","54910694:987"))
+
+    async def test_ticket_capped_at_owner_deadline(self):
+        deadline=int(time.time())+20
+        self.client.server.app["ok_login_until"] = str(deadline)
+        state,cookie,binding=await self.begin_ok()
+        self.http.replies=[(200,{"state":state,"access_token":"x","user_id":987}),(200,{"user":{"user_id":987}})]
+        r=await self.callback(state,cookie,binding)
+        ticket=r.headers["Location"].split("vk_ticket=",1)[1]
+        self.assertIsNone(self.store.consume_login_ticket_and_create_session(ticket,now=deadline))
+
+    async def test_expired_explicit_link_no_identity(self):
+        user,_=self.store.get_or_create_user_for_identity("telegram","123")
+        _,state,cookies=await self.link_start(user)
+        self.client.server.app["ok_login_until"] = str(int(time.time())-1)
+        r=await self.client.get(f"/api/auth/vk/callback?state={state}&code=x&device_id=d",cookies=cookies,allow_redirects=False)
+        self.assertIn("temporarily_unavailable",r.headers["Location"])
+        self.assertEqual(len(self.http.calls),0)
+        self.assertIsNone(self.store.get_user_for_identity("ok_vkid","54910694:987"))
 
     async def link_start(self,user):
         from auth_api import generate_csrf_token

@@ -94,7 +94,7 @@ class AuthStore:
         return dict(row) if row else None
 
     def get_or_create_user_for_identity(
-        self, provider: str, provider_id: str | int
+        self, provider: str, provider_id: str | int, *, not_after: int | None = None
     ) -> tuple[int, bool]:
         """Return (user_id, created). Caller must verify provider identity first."""
         provider, provider_id = self.normalize_identity(provider, provider_id)
@@ -102,6 +102,8 @@ class AuthStore:
 
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if not_after is not None and time.time() >= not_after:
+                raise InactiveUser("Temporary login window expired")
             existing = conn.execute(
                 """
                 SELECT u.user_id, u.is_active
@@ -145,7 +147,7 @@ class AuthStore:
             return user_id, True
 
     def link_identity(
-        self, user_id: int, provider: str, provider_id: str | int, *, session_id: int | None = None
+        self, user_id: int, provider: str, provider_id: str | int, *, session_id: int | None = None, not_after: int | None = None
     ) -> None:
         """Link a previously verified identity to an existing active user."""
         provider, provider_id = self.normalize_identity(provider, provider_id)
@@ -153,6 +155,8 @@ class AuthStore:
 
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if not_after is not None and time.time() >= not_after:
+                raise InactiveUser("Temporary login window expired")
             user = conn.execute(
                 "SELECT is_active FROM users WHERE user_id = ?", (user_id,)
             ).fetchone()
@@ -659,7 +663,7 @@ class AuthStore:
             return dict(row)
 
     def create_login_ticket(
-        self, user_id: int, lifetime_seconds: int = 180
+        self, user_id: int, lifetime_seconds: int = 180, *, expires_not_after: int | None = None
     ) -> str:
         """Create a short-lived one-time browser handoff ticket."""
         if not 60 <= int(lifetime_seconds) <= 300:
@@ -669,6 +673,12 @@ class AuthStore:
         ticket_hash = self._token_hash(ticket)
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            expires_at = now + int(lifetime_seconds)
+            if expires_not_after is not None:
+                expires_at = min(expires_at, expires_not_after)
+                if expires_at <= now:
+                    raise InactiveUser("Temporary login window expired")
             conn.execute(
                 "DELETE FROM auth_login_tickets WHERE expires_at < ?",
                 (now - 86400,),
@@ -684,7 +694,7 @@ class AuthStore:
                     (ticket_hash, user_id, created_at, expires_at)
                 VALUES (?, ?, ?, ?)
                 """,
-                (ticket_hash, user_id, now, now + int(lifetime_seconds)),
+                (ticket_hash, user_id, now, expires_at),
             )
             conn.commit()
         return ticket
