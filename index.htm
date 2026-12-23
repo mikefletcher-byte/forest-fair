@@ -1268,7 +1268,7 @@
         }
     </script>
     <script src="./auth-client.js?v=cart-1"></script>
-    <script src="./cart-client.js?v=ui-2"></script>
+    <script src="./cart-client.js?v=stock-1"></script>
     <script src="./assets/storefront.js"></script>
     <script>
         var tg = null;
@@ -1661,6 +1661,8 @@
             {
                 id: "chanterelle_1",
                 title: "Лисичка свежая (1-й сорт)",
+                available: false,
+                showWhenUnavailable: true,
                 baseGrams: 1000,
                 basePrice: 4200,
                 minGrams: 1000,
@@ -1674,6 +1676,8 @@
             {
                 id: "chanterelle_2",
                 title: "Лисичка свежая (2-й сорт)",
+                available: false,
+                showWhenUnavailable: true,
                 baseGrams: 1000,
                 basePrice: 3800,
                 minGrams: 1000,
@@ -1814,12 +1818,12 @@
 
             for (var i = 0; i < products.length; i++) {
                 var item = products[i];
-                if (item.available === false || (currentCategory !== "all" && item.category !== currentCategory)) {
+                if ((item.available === false && !item.showWhenUnavailable) || (currentCategory !== "all" && item.category !== currentCategory)) {
                     continue;
                 }
 
                 var savedGrams = cartGrams[item.id] || 0;
-                var isEditing = openPicker[item.id] === true;
+                var isEditing = item.available !== false && openPicker[item.id] === true;
                 var defaultGrams = savedGrams > 0 ? savedGrams : item.baseGrams;
                 var previewPrice = calcItemPrice(item, defaultGrams);
 
@@ -1856,7 +1860,9 @@
                 })(card);
 
                 var actionBtnHtml = "";
-                if (savedGrams > 0 && !isEditing) {
+                if (item.available === false) {
+                    actionBtnHtml = '<button type="button" class="add-btn" disabled>Нет в наличии</button>';
+                } else if (savedGrams > 0 && !isEditing) {
                     var itemSum = calcItemPrice(item, savedGrams);
                     actionBtnHtml = '<button type="button" class="selected-badge-btn" onclick="openGramPicker(\'' + item.id + '\')"><svg class="ff-icon" aria-hidden="true" focusable="false"><use href="./assets/icons/forest.svg#check"></use></svg> ' + formatWeightLabel(savedGrams) + ' • ' + itemSum.toLocaleString("ru-RU") + ' ₽</button>';
                 } else if (!isEditing) {
@@ -1893,7 +1899,7 @@
                 var weightLabel = formatWeightLabel(item.baseGrams);
 
                 card.innerHTML =
-                    '<div class="card-badge">' + forestIcon(item.badgeIcon) + item.badge + '</div>' +
+                    '<div class="card-badge">' + forestIcon(item.badgeIcon) + (item.available === false ? "Нет в наличии" : item.badge) + '</div>' +
                     '<img class="card-bg-img" src="' + item.img + '" alt="' + item.title + '" loading="lazy">' +
                     '<div class="card-gradient-overlay"></div>' +
                     '<div class="card-drawer">' +
@@ -1941,6 +1947,8 @@
         }
 
         function openGramPicker(productId) {
+            const item = getProductById(productId);
+            if (!item || item.available === false) return;
             openPicker[productId] = true;
             renderCatalog();
             var inp = document.getElementById("input_" + productId);
@@ -1982,7 +1990,7 @@
             var item = getProductById(productId);
             var inp = document.getElementById("input_" + productId);
             var prev = document.getElementById("preview_" + productId);
-            if (!item || !inp) return;
+            if (!item || item.available === false || !inp) return;
 
             var g = inp.valueAsNumber;
             if (!Number.isInteger(g) || g < item.minGrams || g > CART_MAX_GRAMS) {

@@ -421,7 +421,16 @@ def load_desired(root, *, ruby_legacy=False):
                                     ((root / "index.htm").is_file() and (root / "index.html").is_file())):
             if url != batch_product_url(sku):
                 raise OKError("batch_source_url_changed")
-            description = batch_description(root, sku, info, lead)
+            # The stock patch removes obsolete fresh-availability copy.
+            # For these explicitly unavailable products only, require the
+            # matching OutOfStock source rather than old availability claims.
+            if sku in OWNER_STOCK_HOLD and info["available"] is False:
+                if (lead != BATCH_COPY[sku]["lead"] or
+                        item["offers"].get("availability") != "https://schema.org/OutOfStock"):
+                    raise OKError("batch_unavailable_source_mismatch")
+                description = f"{lead}\n\nНет в наличии."
+            else:
+                description = batch_description(root, sku, info, lead)
             title += " (" + display_weight(grams) + ")"
         available = info["available"] and not (sku in OWNER_STOCK_HOLD and url == batch_product_url(sku))
         desired[sku] = {"title": title, "description": description,

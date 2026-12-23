@@ -1,7 +1,7 @@
 // The generated page bundles its styles, UI script and icon sprite together.
-const CACHE = "forest-fair-storefront-v7-pwa2";
+const CACHE = "forest-fair-storefront-v8-stock1";
 const shell = [
-    "./index.html", "./auth-client.js?v=cart-1", "./cart-client.js?v=ui-2",
+    "./index.html", "./auth-client.js?v=cart-1", "./cart-client.js?v=stock-1",
     "./manifest.json", "./icon-192.png", "./icon-512.png",
     "./assets/web-chat.css", "./assets/web-chat.js",
     "./assets/forest-canopy.webp", "./assets/forest-mist.webp", "./assets/forest-sunbeams.webp",

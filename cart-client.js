@@ -129,6 +129,10 @@ function refreshCart() {
 
 async function changeCart(id, grams) {
     if (cartTask || orderSubmitting) return false;
+    if (id && grams) {
+        const product = getProductById(id);
+        if (!product || product.available === false) return false;
+    }
     const change = id ? { id, grams } : { clear: true };
     if (cartAccount) {
         if (!cartSnapshot) {
@@ -217,7 +221,7 @@ function renderCartPanel() {
         description.append(cartElement("strong", null, title));
         const meta = line.available
             ? cartMoney(line.basePrice) + " / " + formatWeightLabel(line.baseGrams)
-            : "Позиция недоступна с выбранным весом";
+            : (product?.available === false ? "Нет в наличии" : "Позиция недоступна с выбранным весом");
         description.append(cartElement("div", "cart-meta", meta));
         const controls = cartElement("form", "cart-line-controls");
         const weight = cartElement("input", "form-input cart-weight");
@@ -285,6 +289,7 @@ function closeCart() {
 }
 
 async function openCheckoutModal() {
+    if (cartLines().some(line => !line.available)) { openCart(false); return; }
     closeCart();
     if (!cartAccount && !ForestFairAuth.isSignedIn()) {
         window.ffPendingCheckout = true;

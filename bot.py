@@ -40,7 +40,7 @@ from auth_api import (
     validate_csrf_token,
 )
 from cart import CartError, find_checkout, json_object, load_catalog, open_cart, response, session_user
-from consultant_core import build_system_prompt
+from consultant_core import build_system_prompt, chanterelles_stock_notice
 from consultant_format import STOREFRONT_URL, format_reply
 from auth_email import EmailCodeService
 from email_auth_api import register_email_auth_routes
@@ -347,16 +347,21 @@ def clean_html_for_vk(text: str) -> str:
 # =====================================================================
 # НАСТРОЙКА GEMINI REST API
 # =====================================================================
+_STOCK_CATALOG = load_catalog()
+
+def _stock_label(sku):
+    return "В наличии" if _STOCK_CATALOG.get(sku, {}).get("available") is True else "Нет в наличии"
+
 SYSTEM_PROMPT = build_system_prompt(
-    """Грибы и дикоросы:
+    f"""Грибы и дикоросы:
 • Красный (колпак 1-й сорт) — 1 250 ₽ (50 г)
 • Красный (колпак 2-й сорт) — 1 000 ₽ (50 г)
 • Пантерный (колпак 1-й сорт) — 4 000 ₽ (50 г)
 • Пантерный (колпак 2-й сорт) — 3 750 ₽ (50 г)
 • Пантерный (шляпки 1-й сорт) — 3 500 ₽ (50 г)
 • Пантерный (шляпки 2-й сорт) — 3 000 ₽ (50 г)
-• Лисичка свежая (1-й сорт) — 4 200 ₽ (1 кг)
-• Лисичка свежая (2-й сорт) — 3 800 ₽ (1 кг)
+• Лисичка свежая (1-й сорт) — 4 200 ₽ (1 кг) — {_stock_label('chanterelle_1')}
+• Лисичка свежая (2-й сорт) — 3 800 ₽ (1 кг) — {_stock_label('chanterelle_2')}
 
 Ежовик и таежные сборы:
 • Мицелий Ежовика Гребенчатого (Россия) — 500 ₽ (100 г)
@@ -459,7 +464,9 @@ async def consult(histories, key, query, *, system_prompt=None, accept=None, bef
     kwargs = {"system_prompt": system_prompt}
     if before_attempt is not None:
         kwargs["before_attempt"] = before_attempt
-    reply = await call_gemini_rest(history, **kwargs)
+    reply = chanterelles_stock_notice(query, _STOCK_CATALOG) if system_prompt is None else None
+    if reply is None:
+        reply = await call_gemini_rest(history, **kwargs)
     if not reply or (accept is not None and not accept(reply)):
         return None
     histories[key] = history + [{"role": "model", "parts": [{"text": reply}]}]
@@ -751,9 +758,9 @@ CATALOG_TEXT = (
     "🐆 <b>Пантерный (шляпки 1-й сорт)</b> — <b>3 500 ₽</b> (50 г)\n"
     "🐆 <b>Пантерный (шляпки 2-й сорт)</b> — <b>3 000 ₽</b> (50 г)\n"
     "✨ <i>Высокая природная концентрация и активность для опытных ценителей.</i>\n\n"
-    "🧡 <b>Лисичка свежая (1-й сорт)</b> — <b>4 200 ₽</b> (1 кг)\n"
-    "🧡 <b>Лисичка свежая (2-й сорт)</b> — <b>3 800 ₽</b> (1 кг)\n"
-    "✨ <i>Отборная свежая сибирская лисичка, природное очищение и защита организма.</i>\n\n"
+    f"🧡 <b>Лисичка свежая (1-й сорт)</b> — <b>4 200 ₽</b> (1 кг) — {_stock_label('chanterelle_1')}\n"
+    f"🧡 <b>Лисичка свежая (2-й сорт)</b> — <b>3 800 ₽</b> (1 кг) — {_stock_label('chanterelle_2')}\n"
+    "\n"
     "🧠 <b>Мицелий Ежовика (Россия)</b> — <b>500 ₽</b> (от 100 г)\n"
     "🧠 <b>Мицелий Ежовика Опт (Россия)</b> — <b>25 000 ₽</b> (от 10 кг)\n"
     "✨ <i>Российский природный ноотроп для памяти, концентрации внимания и нейрогенеза.</i>\n\n"

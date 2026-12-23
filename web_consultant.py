@@ -3,7 +3,7 @@
 import re
 
 from consultant_core import (
-    DELIVERY_PRICE, FREE_DELIVERY_MIN, PRODUCT_PROFILES, build_system_prompt, normalize_query,
+    DELIVERY_PRICE, FREE_DELIVERY_MIN, PRODUCT_PROFILES, build_system_prompt, normalize_query, chanterelles_stock_notice,
 )
 from consultant_format import STOREFRONT_URL, format_reply
 
@@ -64,6 +64,7 @@ def wants_manager(text):
 
 class WebConsultant:
     def __init__(self, consult, catalog, approved_ids, *, max_response=1800):
+        self.catalog = catalog
         self.consult = consult
         self.products = {key: catalog[key] for key in PRODUCT_PROFILES if key in approved_ids and key in catalog}
         self.max_response = max_response
@@ -157,6 +158,10 @@ class WebConsultant:
         return text or None
 
     async def reply(self, key, query, rows, *, before_attempt=None):
+        normalized = normalize_query(query)
+        stock = chanterelles_stock_notice(query, self.catalog)
+        if stock and 'chanterelle_1' in self.products and not HEALTH_CONTEXT.search(normalized) and not DANGEROUS.search(normalized) and not wants_manager(query):
+            return stock
         result = None
 
         def accept(raw):

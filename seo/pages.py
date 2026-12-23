@@ -277,6 +277,9 @@ def product_page(key, catalog, info, base):
              "availability": "https://schema.org/" + ("InStock" if p["available"] else "OutOfStock"),
              "priceSpecification": {"@type": "UnitPriceSpecification", "price": p["basePrice"], "priceCurrency": "RUB",
                                     "referenceQuantity": {"@type": "QuantitativeValue", "value": p["baseGrams"], "unitCode": "GRM"}}}
+    if not p["available"]:
+        title = f"{name} в Томске: нет в наличии | Forest Fair"
+        description = f"{name}. {item.short} {money(p)} за {size}. Сейчас нет в наличии. Уточните поступление по телефону."
     data = {"@context": "https://schema.org", "@type": "Product", "name": name, "sku": key,
             "description": description, "image": [image],
             "brand": {"@type": "Brand", "name": "Forest Fair"}, "offers": offer}
@@ -286,7 +289,11 @@ def product_page(key, catalog, info, base):
         data["category"] = {"@type": "CategoryCode", "codeValue": code,
                             "inCodeSet": "https://www.google.com/basepages/producttype/taxonomy-with-ids.en-US.txt"}
     choices = "".join(f'<a href="{buy(key,g)}"><b>{weight(g)}</b><strong>{money(p,g)}</strong><span>Купить {icon("arrow")}</span></a>' for g in p["sizes"])
-    options = f'<h2>Выберите вес</h2><div class="weights">{choices}</div><small>Вес можно изменить в витрине до добавления в корзину.</small>' if p["available"] else f'<p>{money(p)} за {size}. <a href="tel:{TEL}">Уточнить поступление</a></p>'
+    if p["available"]:
+        options = f'<h2>Выберите вес</h2><div class="weights">{choices}</div><small>Вес можно изменить в витрине до добавления в корзину.</small>'
+    else:
+        prices = "".join(f'<li>{weight(g)} — {money(p,g)}</li>' for g in p["sizes"])
+        options = f'<h2>Нет в наличии</h2><ul>{prices}</ul><p><a href="tel:{TEL}">Уточнить поступление</a></p>'
     other = item.alternative
     alternative = (f'<a href="{path(other, info)}">{esc(ITEMS[other].name)} {icon("arrow")}</a>'
                    if other else "")
@@ -299,7 +306,7 @@ def product_page(key, catalog, info, base):
       <h1>{name}</h1><p class="lead">{item.short}</p>
       {options}</div>
     </article>
-    <div class="notes"><p>{item.detail}</p><div>
+    <div class="notes"><p>{item.detail if p["available"] else "Сейчас товар отсутствует. Уточните дату следующего поступления у менеджера."}</p><div>
       {related_links}
     </div></div>
     {guide(slug,key)}"""

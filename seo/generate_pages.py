@@ -166,7 +166,15 @@ def storefront_data(source, catalog):
         if product["baseGrams"] not in sizes or min(sizes) < product["minGrams"]:
             raise ValueError(f"Invalid sizes for {key}")
         product["sizes"] = sizes
-        images[key] = base64.b64decode(re.search(r'img: "data:image/jpeg;base64,([^"]+)"', row)[1], validate=True)
+        encoded = re.search(r'img: "data:image/jpeg;base64,([^"]+)"', row)
+        if encoded:
+            images[key] = base64.b64decode(encoded[1], validate=True)
+        else:
+            local = re.search(r'img: "(Pictures/[A-Za-z0-9_]+[.]jpg)"', row)
+            if not local or local[1] != SEO_CONTENT[key]["image"]:
+                raise ValueError(f"Unverified storefront image for {key}")
+            # Existing optimized thumbnails are retained, not replaced by full originals.
+            images[key] = (ROOT / "assets" / "catalog" / f"{key}.jpg").read_bytes()
     return images
 
 

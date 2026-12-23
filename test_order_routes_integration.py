@@ -167,6 +167,30 @@ class OrderRouteIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len((await self.get_cart())["items"]), 1)
         self.assertFalse(self.orders_path.exists())
 
+    async def test_confirmed_chanterelle_stock_blocks_old_and_guest_cart(self):
+        for sku in ("chanterelle_1", "chanterelle_2"):
+            self.assertIs(self.catalog[sku]["available"], False)
+            denied = await self.update_cart(product=sku, grams=1000)
+            self.assertEqual(denied.status, 409)
+            self.assertEqual((await denied.json())["error"], "item_unavailable")
+        self.catalog["chanterelle_1"]["available"] = True
+        self.assertEqual((await self.update_cart(product="chanterelle_1", grams=1000)).status, 200)
+        old = await self.get_cart()
+        self.catalog["chanterelle_1"]["available"] = False
+        rejected = await self.order_from(old)
+        self.assertEqual((await rejected.json())["error"], "item_unavailable")
+        result = await self.client.post("/api/cart/merge", json={"draft_id": str(uuid4()), "items": {"chanterelle_2": 1000}}, headers=self.headers())
+        self.assertEqual(result.status, 200)
+        cart = await self.get_cart()
+        self.assertEqual(len(cart["items"]), 2)
+        self.assertTrue(all(not row["available"] and row["subtotal"] is None for row in cart["items"]))
+        rejected = await self.order_from(cart)
+        self.assertEqual((await rejected.json())["error"], "item_unavailable")
+        self.assertFalse(self.orders_path.exists())
+        self.assertEqual(self.manager_alert.await_count, 0)
+        result = await self.update_cart(revision=cart["revision"], product="chanterelle_1", grams=0)
+        self.assertEqual(result.status, 200)
+
     async def test_write_failure_keeps_cart_and_retry_creates_one_order(self):
         await self.update_cart()
         cart = await self.get_cart()

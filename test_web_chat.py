@@ -368,8 +368,10 @@ class WebChatTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SharedPromptTests(unittest.IsolatedAsyncioTestCase):
-    def test_existing_social_prompt_is_unchanged(self):
-        self.assertEqual(hashlib.sha256(bot.SYSTEM_PROMPT.encode()).hexdigest(),
+    def test_existing_social_prompt_only_updates_confirmed_stock(self):
+        self.assertEqual(bot.SYSTEM_PROMPT.count(" — Нет в наличии"), 2)
+        original = bot.SYSTEM_PROMPT.replace(" — Нет в наличии", "")
+        self.assertEqual(hashlib.sha256(original.encode()).hexdigest(),
                          '01f2fc082dc934125da74c2ba94024b3732804711cc85a87acb0dccaffae0031')
 
     async def test_webchat_manager_command_is_routed_before_ai_handler(self):
