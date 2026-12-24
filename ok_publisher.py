@@ -479,7 +479,11 @@ def automatic_blog_preview(article, photo, *, group):
     """Policy for unattended tea-culture articles; skip ambiguous/non-tea material."""
     preview = blog_preview(article, photo, group=group)
     text = preview["text"]
-    if re.search(r"гриб|лисич|ежов|трав|дикорос|сбор|саган|доз|здоров|болез|снижа|повыша|кортизол|нейро|антиокс|профилак|лекар|терап|эффект|цен[ауы]|рубл|₽|в наличии|нет в наличии|купить|заказ|скидк|[*#]|\bwww\.", text, re.I):
+    # A standalone tea term, not e.g. "случай". This conservative filter
+    # screens obvious medical/other-product claims, not a moderation guarantee.
+    if not re.search(r"(?<!\w)(?:ча(?:й\w*|я|ю|ем|ём|е|и|ёв|ев)|пу[эе]р\w*|габб?а\w*|gaba)(?!\w)", text, re.I):
+        raise OKError("automatic_content_requires_review")
+    if re.search(r"гриб|лисич|ежов|трав|дикорос|сбор|саган|доз|здоров|болез|снижа|повыша|кортизол|нейро|антиокс|профилак|лекар|терап|эффект|лечит|лечат|лечить|давлен|сердц|токсин|стресс|концентрац|памяти|сон\b|сна\b|энерг|бодр|тонус|улучш|полезн|цен[ауы]|рубл|₽|в наличии|нет в наличии|купить|заказ|скидк|[*#]|\bwww\.", text, re.I):
         raise OKError("automatic_content_requires_review")
     return preview
 
@@ -503,6 +507,16 @@ def render_blog_html(preview):
             '<h1>Forest Fair · Лесной блог</h1>' + photo + '<p>' + escape(preview["text"]) + '</p>'
             '<a href="' + escape(preview["link"], quote=True) + '">Чайный каталог Forest Fair</a>'
             '<small>SHA-256: ' + fingerprint + '</small></main></html>')
+
+
+def automatic_cover_approved(preview, source):
+    """One-time, group-scoped approval of exact shared vkpict image bytes."""
+    group, separator, hashes = source.get("OK_PUBLISHER_AUTO_BLOG_COVER_APPROVALS", "").partition(":")
+    values = hashes.split(",")
+    if (not separator or not valid_group(group) or group != preview.get("group_id")
+            or not values or not all(re.fullmatch(r"[a-f0-9]{64}", v) for v in values)):
+        return False
+    return bool(preview.get("photo") and preview["photo"].get("sha256") in values)
 
 
 async def publish_scheduled_ok_blog(article, photo=None, *, env=None):
@@ -535,13 +549,13 @@ async def publish_scheduled_ok_blog(article, photo=None, *, env=None):
             render_blog_html(preview), encoding="utf-8")
         if settings.mode != "live":
             return "review_required"
-        if automatic and preview["photo"] and fingerprint not in settings.approved:
-            # Auto mode is not being activated here. A rotating blog image
-            # has not been content-classified; require review of its exact bytes.
-            return "review_required"
         if automatic:
-            # Explicit, separately audited deployment opt-in. Authorization
-            # is confined to this validated group, article and image.
+            # Never publish an unattended article without its cover. An
+            # explicitly reviewed whole post still works; otherwise only the
+            # reviewed bytes for this exact group may authorize the live post.
+            if not preview["photo"] or (fingerprint not in settings.approved
+                                        and not automatic_cover_approved(preview, source)):
+                return "review_required"
             settings.approved.add(fingerprint)
         if fingerprint not in settings.approved:
             return "review_required"

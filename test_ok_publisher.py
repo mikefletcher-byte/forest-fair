@@ -992,20 +992,25 @@ class ScheduledArticleTests(unittest.IsolatedAsyncioTestCase):
             root=Path(d)
             cfg,env=settings(root)
             env["OK_PUBLISHER_AUTO_BLOG"]="1"
+            folder=root/"vkpict"; folder.mkdir()
+            photo=folder/"image.jpeg"; photo.write_bytes(b"\xff\xd8\xffmock")
+            import hashlib
+            env["OK_PUBLISHER_AUTO_BLOG_COVER_APPROVALS"]=cfg.group+":"+hashlib.sha256(photo.read_bytes()).hexdigest()
             # Fake transport, real validation/reservation. No credentials leave process.
             session=Mock()
             session.post=Mock(return_value=Response("987"))
             session_cm=Mock()
             session_cm.__aenter__=AsyncMock(return_value=session)
             session_cm.__aexit__=AsyncMock(return_value=False)
-            with patch.object(pub,"ROOT",root), patch.object(pub.aiohttp,"ClientSession",return_value=session_cm):
-                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная посуда.",env=env),"published")
-                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная посуда.",env=env),"duplicate_or_pending")
+            with patch.object(pub,"ROOT",root), patch.object(pub.aiohttp,"ClientSession",return_value=session_cm), patch.object(pub.Client,"photo",AsyncMock(return_value="photo-id")) as upload:
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная посуда.",photo,env=env),"published")
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная посуда.",photo,env=env),"duplicate_or_pending")
                 self.assertEqual(session.post.call_count,1)
                 session.post.return_value=Response(error=asyncio.TimeoutError())
-                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная церемония.",env=env),"skipped")
-                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная церемония.",env=env),"duplicate_or_pending")
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная церемония.",photo,env=env),"skipped")
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чайная церемония.",photo,env=env),"duplicate_or_pending")
                 self.assertEqual(session.post.call_count,2)
+                self.assertEqual(upload.await_count,2)
 
     async def test_resume_only_unattempted_platforms_after_interruption(self):
         import bot
