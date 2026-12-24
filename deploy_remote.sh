@@ -12,6 +12,7 @@ FILES=(
   ok_api.py
   ok_bot.py
   ok_publisher.py
+  manual_blogok.py
   welcome_posts.py
   welcome_adapters.py
   welcome_inspect.py

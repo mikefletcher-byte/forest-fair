@@ -96,3 +96,10 @@ the paused publication. OP tokens and keys never appear in the report, args,
 terminal, Git, plain files, or RDC input. As with all CurrentUser DPAPI, code
 running as the same Windows account can decrypt; OS paging and Python memory
 cannot be guaranteed wiped. Keep the existing KeePass backup.
+
+
+### Ручной тест ОК: /blogok
+
+Команда доступна только сохранённому администратору в личном чате бота. /blogok показывает фиксированную нейтральную контрольную статью и реальную очередную обложку из vkpict без сдвига общего индекса; /blogok <текст> создаёт иной чайный предпросмотр. /blogok publish <хеш> отправляет исключительно этот проверенный текст, группу, ссылку и фото, если OK_PUBLISHER_MANUAL_BLOG=1. По умолчанию флаг 0; OK_PUBLISHER_MODE остаётся dry-run, OK_PUBLISHER_AUTO_BLOG=0. Повтор и неопределённый результат блокируются общим журналом Publisher. Команда не генерирует новую статью, не затрагивает VK/Telegram/планировщик, не дренирует старые согласования.
+
+Плановый предпросмотр использует исходную обложку в vkpict, без подстановки фотографий товаров. Для автоматической отправки непроверенной визуально обложки требуется отдельное решение; текущий автоматический режим остаётся выключенным.

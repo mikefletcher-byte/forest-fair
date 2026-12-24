@@ -478,7 +478,8 @@ async def consult(histories, key, query, *, system_prompt=None, accept=None, bef
 # =====================================================================
 # СИНХРОННЫЙ ВЫБОР ОБЛОЖКИ ДЛЯ TG И VK ПО ПОРЯДКУ
 # =====================================================================
-def get_and_advance_blog_index() -> int:
+def get_blog_index() -> int:
+    """Read the shared blog rotation without consuming the next TG/VK slot."""
     idx = 0
     if os.path.exists(BLOG_INDEX_FILE):
         try:
@@ -487,6 +488,11 @@ def get_and_advance_blog_index() -> int:
         except Exception:
             idx = 0
 
+    return idx
+
+
+def get_and_advance_blog_index() -> int:
+    idx = get_blog_index()
     next_idx = idx + 1
     try:
         with open(BLOG_INDEX_FILE, "w", encoding="utf-8") as f:
@@ -1241,6 +1247,13 @@ async def cmd_post_review_header(message: Message, bot: Bot):
             await asyncio.to_thread(note_review_post, sent_msg)
         except Exception as exc:
             logging.warning("Не удалось сохранить ID отзыва (%s).", type(exc).__name__)
+
+
+@dp.message(Command("blogok"))
+async def cmd_blogok(message: Message):
+    from manual_blogok import handle_command
+    await handle_command(message, get_saved_id(ADMIN_CHAT_ID_FILE),
+                         cover_supplier=lambda: get_tg_blog_image_by_index(get_blog_index()))
 
 
 @dp.message(Command("blog"))
