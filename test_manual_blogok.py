@@ -110,6 +110,41 @@ class ManualBlogOKTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await pub.publish_scheduled_ok_blog("Чай.",self.photo,env=self.env),"review_required")
         self.assertFalse(self.cfg.db.exists())
 
+    async def test_automatic_cover_scope_and_policy_fail_closed(self):
+        import hashlib
+        self.env["OK_PUBLISHER_MODE"]="live"
+        self.env["OK_PUBLISHER_AUTO_BLOG"]="1"
+        h=hashlib.sha256(self.photo.read_bytes()).hexdigest()
+        key="OK_PUBLISHER_AUTO_BLOG_COVER_APPROVALS"
+        with patch("cart.load_catalog",return_value={"gaba_tea":{"available":True}}), patch.object(pub.aiohttp,"ClientSession",side_effect=AssertionError("network forbidden")):
+            for value in ("", "999:"+h, self.cfg.group+":"+h+",bad", self.cfg.group+":"+"0"*64):
+                self.env[key]=value
+                self.assertEqual(await pub.publish_scheduled_ok_blog("Чай.",self.photo,env=self.env),"review_required")
+            self.env[key]=self.cfg.group+":"+h
+            self.assertEqual(await pub.publish_scheduled_ok_blog("Чай.",env=self.env),"review_required")
+            self.assertEqual(await pub.publish_scheduled_ok_blog("Чай и травяной сбор.",self.photo,env=self.env),"skipped")
+            self.assertEqual(await pub.publish_scheduled_ok_blog("Чай лечит болезни.",self.photo,env=self.env),"skipped")
+            self.assertEqual(await pub.publish_scheduled_ok_blog("Случай из жизни.",self.photo,env=self.env),"skipped")
+            self.assertEqual(await pub.publish_scheduled_ok_blog("Чай улучшает память.",self.photo,env=self.env),"skipped")
+            self.env["OK_PUBLISHER_MODE"]="dry-run"
+            self.assertEqual(await pub.publish_scheduled_ok_blog("Чай.",self.photo,env=self.env),"review_required")
+            self.env["OK_PUBLISHER_MODE"]="live"
+            self.env["OK_PUBLISHER_AUTO_BLOG"]="0"
+            self.assertEqual(await pub.publish_scheduled_ok_blog("Чай.",self.photo,env=self.env),"review_required")
+            self.env["OK_PUBLISHER_AUTO_BLOG"]="1"
+            self.photo.write_bytes(b"\xff\xd8\xffchanged")
+            self.assertEqual(await pub.publish_scheduled_ok_blog("Чай.",self.photo,env=self.env),"review_required")
+        self.assertFalse(self.cfg.db.exists())
+
+    async def test_automatic_approved_photo_needs_available_tea(self):
+        import hashlib
+        self.env["OK_PUBLISHER_MODE"]="live"
+        self.env["OK_PUBLISHER_AUTO_BLOG"]="1"
+        self.env["OK_PUBLISHER_AUTO_BLOG_COVER_APPROVALS"]=self.cfg.group+":"+hashlib.sha256(self.photo.read_bytes()).hexdigest()
+        with patch("cart.load_catalog",return_value={"gaba_tea":{"available":False}}), patch.object(pub.aiohttp,"ClientSession",side_effect=AssertionError("network forbidden")):
+            self.assertEqual(await pub.publish_scheduled_ok_blog("Чай.",self.photo,env=self.env),"skipped")
+        self.assertFalse(self.cfg.db.exists())
+
     async def test_no_shared_index_consumption(self):
         import bot
         index=self.root/"index.txt"
