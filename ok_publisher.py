@@ -333,6 +333,33 @@ class PlainText(HTMLParser):
             self.parts.append("\n")
 
 
+def blog_cover_dirs():
+    # The same established vkpict sources as the bot, excluding the legacy
+    # fallback to product Pictures. No arbitrary path or environment override.
+    if os.name == "nt":
+        return (ROOT / "vkpict", Path(r"E:\forest_bot\vkpict"))
+    return (ROOT / "vkpict", Path("/root/vkpict"), Path("/root/forest_bot/vkpict"))
+
+
+def is_blog_cover(photo):
+    if not photo:
+        return False
+    try:
+        path = Path(photo)
+        if path.is_symlink() or path.suffix.lower() not in {".jpg", ".jpeg", ".png"} or "logo" in path.name.lower():
+            return False
+        real = path.resolve(strict=True)
+        if real.parent not in {root.resolve() for root in blog_cover_dirs()}:
+            return False
+        if not real.is_file() or not 0 < real.stat().st_size <= MAX_PHOTO:
+            return False
+        with real.open("rb") as stream:
+            photo_mime(stream.read(8))
+        return True
+    except (OSError, ValueError, OKError):
+        return False
+
+
 def blog_preview(article, photo=None, *, group=None):
     """Reuse the generated article, but only expose tea-safe external links, never the mixed storefront."""
     # Remove the existing mixed-store footer, but only its known link and promo format.
@@ -351,7 +378,12 @@ def blog_preview(article, photo=None, *, group=None):
     image = None
     if photo:
         path = Path(photo)
-        if path.name in {"gaba_tea.jpg", "gaba_topaz.jpg", "gaba_diamond.jpg", "puer_tea.jpg", "puer_xiatuo.jpg"} and path.is_file() and path.stat().st_size <= MAX_PHOTO:
+        if is_blog_cover(path):
+            path = path.resolve(strict=True)
+            image = {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        elif path.name in {"gaba_tea.jpg", "gaba_topaz.jpg", "gaba_diamond.jpg", "puer_tea.jpg", "puer_xiatuo.jpg"} and path.is_file() and path.stat().st_size <= MAX_PHOTO:
+            # Backward compatibility for already-supported reviewed posts;
+            # new scheduled/manual blog commands never select these pictures.
             image = {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
     preview = {"text": text, "link": TEA_LINK, "photo": image}
     if group is not None:
@@ -482,19 +514,19 @@ async def publish_scheduled_ok_blog(article, photo=None, *, env=None):
         source = os.environ if env is None else env
         automatic = source.get("OK_PUBLISHER_AUTO_BLOG") == "1"
         if automatic:
-            # The rotating VK/TG cover can be unrelated. Use only a photo of
-            # an available tea in the shared catalog, or publish without photo.
+            # Preserve the availability gate, but never substitute product
+            # pictures for the existing shared blog-cover rotation.
             from cart import load_catalog
             catalog = load_catalog()
-            eligible = [sku for sku in ("gaba_tea", "gaba_topaz", "gaba_diamond", "puer_tea", "puer_xiatuo")
-                        if catalog.get(sku, {}).get("available") is True]
-            if not eligible:
+            if not any(catalog.get(sku, {}).get("available") is True
+                       for sku in ("gaba_tea", "gaba_topaz", "gaba_diamond", "puer_tea", "puer_xiatuo")):
                 return "skipped"
-            if photo is None or Path(photo).stem not in eligible:
-                photo = next((ROOT / "Pictures" / (sku + ".jpg") for sku in eligible
-                              if (ROOT / "Pictures" / (sku + ".jpg")).is_file()), None)
+        if photo is not None and not is_blog_cover(photo):
+            raise OKError("invalid_blog_cover")
         preview = (automatic_blog_preview if automatic else blog_preview)(
             article, photo, group=settings.group)
+        if photo is not None and not preview.get("photo"):
+            raise OKError("missing_blog_cover")
         fingerprint = post_hash(preview)
         settings.preview.mkdir(parents=True, exist_ok=True)
         (settings.preview / ("post-" + fingerprint + ".json")).write_text(
@@ -502,6 +534,10 @@ async def publish_scheduled_ok_blog(article, photo=None, *, env=None):
         (settings.preview / ("post-" + fingerprint + ".html")).write_text(
             render_blog_html(preview), encoding="utf-8")
         if settings.mode != "live":
+            return "review_required"
+        if automatic and preview["photo"] and fingerprint not in settings.approved:
+            # Auto mode is not being activated here. A rotating blog image
+            # has not been content-classified; require review of its exact bytes.
             return "review_required"
         if automatic:
             # Explicit, separately audited deployment opt-in. Authorization
